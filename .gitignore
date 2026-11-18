@@ -1,0 +1,26 @@
+# Momentics workspace (per-PC)
+.metadata/
+
+# Local tools
+.pdf-tools/
+
+# Per-PC target connection project
+192.168.137.2/
+
+# Build outputs
+**/o-le-g/*
+**/o-le/*
+!**/o-le-g/Makefile
+!**/o-le/Makefile
+*.o
+*.dep
+*.a
+*.so
+*_g
+
+# Editor / OS
+.vscode/
+*.swp
+Thumbs.db
+Desktop.ini
+.DS_Store
