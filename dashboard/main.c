@@ -1,9 +1,10 @@
 /*
  * main.c - team10 Raspbot 웹 대시보드 서버 (QNX 8.0 / RPi5)
  *
- *   ./raspbot_dash [-p 포트] [-w dashboard.html 경로] [-n] [-c]
+ *   ./raspbot_dash [-p 포트] [-w dashboard.html 경로] [-n] [-c] [-u 카메라유닛]
  *     -n  dry-run: I2C 사용 안 함 (모터/서보 명령은 화면에만 반영)
  *     -c  카메라 사용 안 함
+ *     -u  카메라 유닛 (기본 3 = CAM/DISP0 의 IMX708, 1 = 컬러바 시뮬레이터)
  *
  * 스레드 구성 (우선순위는 robot.h)
  *   main        : 시그널 대기 (Ctrl+C -> 모터 정지 후 종료)
@@ -212,7 +213,7 @@ int build_status_json(char *buf, int size)
         "\"freq_capped\":%s,\"throttling\":%s,\"under_voltage_seen\":%s,"
         "\"ext5v\":%s,\"core_v\":%s,\"temp_c\":%s},"
         "\"camera_ok\":%s,"
-        "\"camera\":{\"opened\":%s,\"jpeg\":%s,\"w\":%d,\"h\":%d,\"src_w\":%d,\"src_h\":%d,"
+        "\"camera\":{\"unit\":%d,\"opened\":%s,\"jpeg\":%s,\"w\":%d,\"h\":%d,\"src_w\":%d,\"src_h\":%d,"
         "\"src_type\":%d,\"fps\":%.1f,\"err\":\"%s\"},"
         "\"i2c\":{\"open\":%s,\"ok\":%s,\"stuck\":%s,\"tx\":%u,\"errors\":%u,"
         "\"dry_run\":%s,\"last_err\":\"%s\"},"
@@ -233,7 +234,7 @@ int build_status_json(char *buf, int size)
         (s.throttled & 0x10000) ? "true" : "false",
         e5, cv, tc,
         c.ok ? "true" : "false",
-        c.opened ? "true" : "false", c.jpeg ? "true" : "false", c.width, c.height,
+        c.unit, c.opened ? "true" : "false", c.jpeg ? "true" : "false", c.width, c.height,
         c.src_w, c.src_h, c.src_type, c.fps, cam_err,
         m.i2c_open ? "true" : "false", m.i2c_ok ? "true" : "false",
         m.i2c_stuck ? "true" : "false", m.tx_count, m.err_count,
@@ -288,16 +289,17 @@ static void *status_main(void *arg)
 static void usage(const char *p)
 {
     fprintf(stderr,
-            "사용법: %s [-p 포트] [-w dashboard.html] [-n] [-c]\n"
+            "사용법: %s [-p 포트] [-w dashboard.html] [-n] [-c] [-u 유닛]\n"
             "  -p  HTTP 포트 (기본 8080)\n"
             "  -w  대시보드 HTML 경로 (기본: 실행파일과 같은 폴더의 dashboard.html)\n"
             "  -n  dry-run: I2C 안 씀\n"
-            "  -c  카메라 끔\n", p);
+            "  -c  카메라 끔\n"
+            "  -u  카메라 유닛 (기본 3 = CAM/DISP0, 4 = CAM/DISP1, 1 = 컬러바 시뮬레이터)\n", p);
 }
 
 int main(int argc, char *argv[])
 {
-    int port = 8080, cam = 1, opt;
+    int port = 8080, cam = 1, cam_unit = 0, opt;
     static char html[512];
 
     /* 기본 HTML 경로 = 실행파일 폴더/dashboard.html */
@@ -307,12 +309,13 @@ int main(int argc, char *argv[])
     else
         snprintf(html, sizeof(html), "dashboard.html");
 
-    while ((opt = getopt(argc, argv, "p:w:nch")) != -1) {
+    while ((opt = getopt(argc, argv, "p:w:ncu:h")) != -1) {
         switch (opt) {
         case 'p': port = atoi(optarg); break;
         case 'w': snprintf(html, sizeof(html), "%s", optarg); break;
         case 'n': dry_run = 1; break;
         case 'c': cam = 0; break;
+        case 'u': cam_unit = atoi(optarg); break;
         default:  usage(argv[0]); return 1;
         }
     }
@@ -330,7 +333,7 @@ int main(int argc, char *argv[])
 
     motor_init(dry_run);
     sensors_init();
-    camera_init(cam);
+    camera_init(cam, cam_unit);
     if (web_start(port, html, on_ws_text, on_all_closed) != 0) {
         fprintf(stderr, "[main] 웹서버 시작 실패 (포트 %d 사용 중?)\n", port);
         motor_shutdown();

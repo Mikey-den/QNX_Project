@@ -28,7 +28,16 @@
 #include "robot.h"
 
 /* ---- 설정 ------------------------------------------------------------------- */
-#define CAM_UNIT_INDEX   1        /* CAMERA_UNIT_1 = /dev/sensor/camera1 */
+/* 카메라 유닛 = /etc/config/sensor/sensor_rpi5.conf 의 SENSOR_UNIT_n = /dev/sensor/cameraN
+ *   1 : simulator_camera (컬러바 테스트 패턴!)
+ *   2 : file_camera (동영상 재생)
+ *   3 : IMX708 on /dev/i2c6  = CAM/DISP0 포트   <- 기본값
+ *   4 : IMX708 on /dev/i2c4  = CAM/DISP1 포트
+ *   5 : USB 카메라
+ * 이 QNX 이미지의 CSI 카메라 드라이버는 IMX708(Camera Module 3)뿐이다.
+ * 2026-11-25 확인: CAM/DISP0 에 꽂힌 카메라는 OV5647(칩 ID 0x5647) -> 드라이버 없음 -> 유닛 3 이 생성되지 않음.
+ * 실행 옵션 -u N 으로 바꿀 수 있음. */
+#define CAM_DEFAULT_UNIT 3
 #define CAM_OUT_W      320        /* 전송 폭 (높이는 원본 비율로) */
 #define CAM_MAX_H      320
 #define CAM_FPS         10        /* 전송 최대 fps */
@@ -42,13 +51,15 @@ static pthread_cond_t  cond;
 static camera_status_t st;
 static volatile int    quit;
 static pthread_t       cam_thread;
+static int             cam_unit = CAM_DEFAULT_UNIT;
 
 #ifdef NO_CAMERA
 
-int camera_init(int enable)
+int camera_init(int enable, int unit)
 {
     (void)enable;
     memset(&st, 0, sizeof(st));
+    st.unit = unit > 0 ? unit : CAM_DEFAULT_UNIT;
     snprintf(st.err, sizeof(st.err), "NO_CAMERA 빌드 (camera 헤더 없음)");
     return 0;
 }
@@ -252,7 +263,8 @@ static void status_callback(camera_handle_t h, camera_devstatus_t s,
 static void set_err(const char *what, int rc)
 {
     pthread_mutex_lock(&lock);
-    snprintf(st.err, sizeof(st.err), "%s 실패: %s (%d)", what, strerror(rc), rc);
+    snprintf(st.err, sizeof(st.err), "유닛 %d %s 실패: %s (%d)", cam_unit, what,
+             strerror(rc), rc);
     st.opened = 0;
     pthread_mutex_unlock(&lock);
     fprintf(stderr, "[camera] %s\n", st.err);
@@ -261,7 +273,16 @@ static void set_err(const char *what, int rc)
 static int camera_try_start(camera_handle_t *out)
 {
     camera_handle_t h = CAMERA_HANDLE_INVALID;
-    camera_unit_t unit = (camera_unit_t)(CAMERA_UNIT_1 + CAM_UNIT_INDEX - 1);
+    camera_unit_t unit = (camera_unit_t)(CAMERA_UNIT_1 + cam_unit - 1);
+    char node[32];
+    snprintf(node, sizeof(node), "/dev/sensor/camera%d", cam_unit);
+    if (access(node, F_OK) != 0) {
+        pthread_mutex_lock(&lock);
+        snprintf(st.err, sizeof(st.err), "%s 없음 - 센서 서비스가 이 카메라를 인식하지 못함", node);
+        st.opened = 0;
+        pthread_mutex_unlock(&lock);
+        return -1;
+    }
     int rc = camera_open(unit, CAMERA_MODE_RW, &h);
     if (rc != CAMERA_EOK)
         rc = camera_open(unit, CAMERA_MODE_RO, &h);
@@ -381,10 +402,13 @@ static void *camera_main(void *arg)
     return NULL;
 }
 
-int camera_init(int enable)
+int camera_init(int enable, int unit)
 {
     memset(&st, 0, sizeof(st));
     cond_init_mono(&cond);
+    if (unit > 0)
+        cam_unit = unit;
+    st.unit = cam_unit;
     if (!enable) {
         snprintf(st.err, sizeof(st.err), "카메라 비활성 (-c 옵션)");
         return 0;

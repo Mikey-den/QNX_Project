@@ -269,10 +269,12 @@ function onStatus(s) {
   $("camOv").style.display = s.camera_ok ? "none" : "flex";
   $("camWhy").textContent = cam.opened ? "카메라는 열렸지만 프레임이 들어오지 않음" : "카메라를 열지 못함 (5초마다 재시도)";
   $("camErr").textContent = cam.err || "";
-  $("camInfo").textContent = s.camera_ok
+  const sim = cam.unit === 1;
+  $("camInfo").textContent = (s.camera_ok
     ? `${cam.w}×${cam.h} ← ${cam.src_w}×${cam.src_h} · ${cam.fps.toFixed(1)} fps · ${cam.jpeg ? "JPEG" : "RGB"}`
-    : "";
-  setPill("pCam", s.camera_ok ? "ok" : cam.opened ? "warn" : "bad", s.camera_ok ? "카메라 OK" : "카메라 없음");
+    : "") + ` · 유닛 ${cam.unit}${sim ? " (컬러바 시뮬레이터)" : ""}`;
+  setPill("pCam", s.camera_ok && !sim ? "ok" : s.camera_ok || cam.opened ? "warn" : "bad",
+          s.camera_ok ? (sim ? "카메라 시뮬레이터" : "카메라 OK") : "카메라 없음");
 
   // 전원
   const p = s.power;

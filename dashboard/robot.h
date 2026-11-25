@@ -87,6 +87,7 @@ void sensors_shutdown(void);
  * ------------------------------------------------------------------------- */
 typedef struct {
     int  ok;            /* 최근 2초 안에 프레임이 들어왔음 */
+    int  unit;          /* 사용 중인 카메라 유닛 (1 = 컬러바 시뮬레이터) */
     int  opened;
     int  jpeg;          /* turbojpeg 사용 중 */
     int  width, height; /* 전송 해상도 */
@@ -95,7 +96,7 @@ typedef struct {
     char err[96];
 } camera_status_t;
 
-int  camera_init(int enable);
+int  camera_init(int enable, int unit);   /* unit <= 0 이면 기본값 */
 void camera_get_status(camera_status_t *out);
 void camera_shutdown(void);
 
