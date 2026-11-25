@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raspbot 대시보드 · team10</title>
+<style>
+:root {
+  --bg: #0f1216; --panel: #171b21; --panel2: #1e232b; --line: #2a313b;
+  --text: #e6e9ee; --dim: #8a94a3; --accent: #4ea1ff;
+  --ok: #3ecf8e; --warn: #f5b942; --bad: #ff5d5d;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.4 system-ui, "Segoe UI", "Malgun Gothic", sans-serif; }
+header { display: flex; align-items: center; gap: 12px; padding: 10px 16px;
+  border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; }
+header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+header .sp { flex: 1; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+  font-size: 12px; background: var(--panel2); border: 1px solid var(--line); color: var(--dim); white-space: nowrap; }
+.pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
+.pill.ok { color: var(--text); } .pill.ok::before { background: var(--ok); }
+.pill.warn { color: var(--text); } .pill.warn::before { background: var(--warn); }
+.pill.bad { color: var(--text); } .pill.bad::before { background: var(--bad); }
+
+main { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); gap: 14px; padding: 14px 16px; max-width: 1400px; margin: 0 auto; }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+.col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.card h2 { margin: 0 0 10px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim);
+  display: flex; align-items: center; gap: 8px; }
+.card h2 .r { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 400; }
+
+/* 카메라 */
+.cam { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 4 / 3; }
+.cam canvas { width: 100%; height: 100%; display: block; object-fit: contain; image-rendering: auto; }
+.cam .ov { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  color: var(--dim); text-align: center; padding: 20px; gap: 6px; background: repeating-linear-gradient(45deg, #0b0d10 0 14px, #101318 14px 28px); }
+.cam .ov b { color: var(--text); font-size: 15px; }
+.cam .ov code { font-family: var(--mono); font-size: 12px; color: var(--warn); word-break: break-all; }
+.cam .hud { position: absolute; left: 8px; top: 8px; font: 12px var(--mono); background: rgba(0,0,0,.55); padding: 2px 6px; border-radius: 4px; }
+.cam .dist { position: absolute; right: 8px; top: 8px; font: 600 20px var(--mono); background: rgba(0,0,0,.55); padding: 2px 8px; border-radius: 4px; }
+
+/* 조작 */
+.ctl { display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items: center; }
+@media (max-width: 560px) { .ctl { grid-template-columns: 1fr; } }
+.pad { display: grid; grid-template-columns: repeat(3, 58px); grid-template-rows: repeat(3, 58px); gap: 6px; justify-content: center; }
+.pad button, .btn { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+  font: 600 15px system-ui, sans-serif; cursor: pointer; user-select: none; touch-action: none; }
+.pad button:hover, .btn:hover { border-color: var(--accent); }
+.pad button.on, .btn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.pad button small { display: block; font-size: 10px; color: var(--dim); font-weight: 400; }
+.pad button.on small { color: #e0eeff; }
+.pad .stopc { background: #3a1d1f; border-color: #5c2a2d; font-size: 12px; }
+.sliders { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.sl { display: grid; grid-template-columns: 64px 1fr 48px; gap: 8px; align-items: center; }
+.sl label { color: var(--dim); font-size: 13px; }
+.sl output { font: 13px var(--mono); text-align: right; }
+input[type=range] { width: 100%; accent-color: var(--accent); }
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn { padding: 8px 12px; font-size: 13px; }
+.estop { width: 100%; padding: 14px; font: 700 18px system-ui, sans-serif; letter-spacing: .04em; border-radius: 10px; cursor: pointer;
+  background: var(--bad); color: #fff; border: 2px solid #ff8a8a; }
+.estop.latched { background: #5a1517; border-color: var(--bad); animation: blink 1s steps(2) infinite; }
+@keyframes blink { 50% { border-color: #ffd0d0; } }
+.hint { color: var(--dim); font-size: 12px; }
+kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: var(--panel2); color: var(--text); }
+
+/* 센서 */
+.big { font: 600 34px var(--mono); }
+.big small { font-size: 14px; color: var(--dim); margin-left: 4px; }
+.bar { height: 10px; background: var(--panel2); border-radius: 5px; overflow: hidden; margin-top: 8px; border: 1px solid var(--line); }
+.bar > i { display: block; height: 100%; width: 0; background: var(--ok); transition: width .1s linear; }
+.scale { display: flex; justify-content: space-between; font: 11px var(--mono); color: var(--dim); margin-top: 3px; }
+.lines { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.lc { border: 1px solid var(--line); border-radius: 8px; padding: 10px 4px; text-align: center; background: #e9edf2; color: #1a1d22; }
+.lc.blk { background: #050607; color: #e6e9ee; border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.lc.err { background: var(--panel2); color: var(--dim); }
+.lc b { display: block; font-size: 13px; }
+.lc span { font: 11px var(--mono); opacity: .7; }
+
+.wheels { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.wh { text-align: center; }
+.wh .gauge { position: relative; height: 120px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; margin: 6px auto; width: 56px; overflow: hidden; }
+.wh .gauge::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px dashed var(--dim); opacity: .6; }
+.wh .gauge i { position: absolute; left: 6px; right: 6px; background: var(--accent); border-radius: 3px; transition: all .1s linear; }
+.wh .gauge i.cmd { background: transparent; border: 1px dashed var(--warn); }
+.wh .v { font: 600 18px var(--mono); }
+.wh .d { font-size: 12px; color: var(--dim); }
+
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; }
+.kv dt { color: var(--dim); } .kv dd { margin: 0; font-family: var(--mono); text-align: right; }
+.flags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.err-line { font: 12px var(--mono); color: var(--warn); margin-top: 6px; word-break: break-all; min-height: 1em; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Raspbot · team10</h1>
+  <span class="pill" id="pConn">연결 안 됨</span>
+  <span class="pill" id="pI2c">I2C</span>
+  <span class="pill" id="pCam">카메라</span>
+  <span class="pill" id="pPow">전원</span>
+  <span class="sp"></span>
+  <span class="hint" id="age"></span>
+</header>
+
+<main>
+  <div class="col">
+    <section class="card">
+      <h2>카메라 <span class="r hint" id="camInfo"></span></h2>
+      <div class="cam">
+        <canvas id="cv" width="320" height="240"></canvas>
+        <div class="ov" id="camOv"><b>카메라 영상 없음</b><span id="camWhy">서버 연결 대기 중</span><code id="camErr"></code></div>
+        <div class="hud" id="hud">L 0 · R 0</div>
+        <div class="dist" id="hudDist">-- cm</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>조작 <span class="r hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 주행 · <kbd>Space</kbd> 비상정지 · <kbd>B</kbd> 부저</span></h2>
+      <div class="ctl">
+        <div class="pad" id="pad">
+          <span></span><button data-k="w">▲<small>W</small></button><span></span>
+          <button data-k="a">◀<small>A</small></button><button class="stopc" id="padStop">정지</button><button data-k="d">▶<small>D</small></button>
+          <span></span><button data-k="s">▼<small>S</small></button><span></span>
+        </div>
+        <div class="sliders">
+          <div class="sl"><label for="spd">속도</label><input type="range" id="spd" min="0" max="255" value="120"><output id="spdV">120</output></div>
+          <div class="sl"><label for="turn">회전비</label><input type="range" id="turn" min="0" max="100" value="35"><output id="turnV">35%</output></div>
+          <div class="sl"><label for="pan">팬 (1)</label><input type="range" id="pan" min="0" max="180" value="90"><output id="panV">90°</output></div>
+          <div class="sl"><label for="tilt">틸트 (2)</label><input type="range" id="tilt" min="0" max="180" value="90"><output id="tiltV">90°</output></div>
+          <div class="row">
+            <button class="btn" id="center">카메라 정면 (90°)</button>
+            <button class="btn" id="buzz">부저 (누르는 동안)</button>
+          </div>
+        </div>
+      </div>
+      <div style="margin-top:12px">
+        <button class="estop" id="estop">비상정지 (Space)</button>
+      </div>
+      <div class="hint" style="margin-top:8px">키를 누르고 있는 동안 100ms마다 명령을 보냅니다. 서버는 500ms 동안 명령이 없거나 브라우저가 끊기면 자동 정지합니다. 회전비 = W+A/D 때 안쪽 바퀴 속도 비율.</div>
+    </section>
+  </div>
+
+  <div class="col">
+    <section class="card">
+      <h2>초음파 거리 <span class="r hint" id="usNote"></span></h2>
+      <div class="big" id="usVal">--<small>cm</small></div>
+      <div class="bar"><i id="usBar"></i></div>
+      <div class="scale"><span>0</span><span>50</span><span>100</span><span>150 cm</span></div>
+    </section>
+
+    <section class="card">
+      <h2>라인 센서 <span class="r hint">검정 = 선 감지</span></h2>
+      <div class="lines" id="lines"></div>
+    </section>
+
+    <section class="card">
+      <h2>바퀴 <span class="r hint">실선 = 적용값 · 점선 = 명령값</span></h2>
+      <div class="wheels">
+        <div class="wh"><div class="d">왼쪽</div><div class="gauge"><i class="cmd" id="lCmd"></i><i id="lBar"></i></div><div class="v" id="lV">0</div><div class="d" id="lD">정지</div></div>
+        <div class="wh"><div class="d">오른쪽</div><div class="gauge"><i class="cmd" id="rCmd"></i><i id="rBar"></i></div><div class="v" id="rV">0</div><div class="d" id="rD">정지</div></div>
+      </div>
+      <dl class="kv" style="margin-top:10px">
+        <dt>서보 팬/틸트 (전송 성공)</dt><dd id="servoV">-- / --</dd>
+        <dt>I2C 전송 / 오류</dt><dd id="i2cCnt">0 / 0</dd>
+        <dt>watchdog 정지 횟수</dt><dd id="wdCnt">0</dd>
+      </dl>
+      <div class="err-line" id="i2cErr"></div>
+    </section>
+
+    <section class="card">
+      <h2>전원 (Pi 5)</h2>
+      <dl class="kv">
+        <dt>5V 입력 (EXT5V)</dt><dd id="ext5v">--</dd>
+        <dt>코어 전압</dt><dd id="coreV">--</dd>
+        <dt>SoC 온도</dt><dd id="temp">--</dd>
+        <dt>get_throttled</dt><dd id="thr">--</dd>
+      </dl>
+      <div class="flags" id="pflags"></div>
+      <div class="hint" style="margin-top:8px">배터리 전압은 확장보드에서 읽는 방법이 확인되지 않아 Pi 입력 전압과 저전압 플래그로 대신 표시합니다.</div>
+    </section>
+  </div>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const US_MAX = 150;
+
+/* ---------------- WebSocket ---------------- */
+let ws = null, lastMsg = 0, retry = 0;
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.binaryType = "arraybuffer";
+  ws.onopen = () => { retry = 0; setPill("pConn", "ok", "연결됨"); };
+  ws.onclose = () => { setPill("pConn", "bad", "연결 끊김 - 재연결 중"); setTimeout(connect, Math.min(3000, 500 + retry++ * 500)); };
+  ws.onerror = () => {};
+  ws.onmessage = (ev) => {
+    if (typeof ev.data === "string") { try { onStatus(JSON.parse(ev.data)); } catch (e) { console.warn(e); } }
+    else onFrame(ev.data);
+  };
+}
+function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
+function setPill(id, cls, text) { const p = $(id); p.className = "pill " + (cls || ""); p.textContent = text; }
+
+/* ---------------- 상태 표시 ---------------- */
+const lineEls = [];
+for (let i = 0; i < 4; i++) {
+  const d = document.createElement("div");
+  d.className = "lc"; d.innerHTML = `<b>X${i + 1}</b><span>--</span>`;
+  $("lines").appendChild(d); lineEls.push(d);
+}
+
+function wheel(prefix, dir, spd, cdir, cspd) {
+  const H = 50; // 게이지 절반 높이(%)
+  const set = (el, d, s) => {
+    const h = (s / 255) * H;
+    el.style.height = h + "%";
+    el.style.top = d ? (50 - h) + "%" : "50%";
+  };
+  set($(prefix + "Bar"), dir, spd);
+  set($(prefix + "Cmd"), cdir, cspd);
+  $(prefix + "V").textContent = spd ? (dir ? "+" : "−") + spd : "0";
+  $(prefix + "D").textContent = spd ? (dir ? "전진" : "후진") : "정지";
+}
+
+function onStatus(s) {
+  lastMsg = performance.now();
+
+  // 초음파
+  const us = s.ultrasonic_cm;
+  $("usVal").innerHTML = (us == null ? "--" : us.toFixed(1)) + "<small>cm</small>";
+  $("hudDist").textContent = (us == null ? "--" : us.toFixed(0)) + " cm";
+  const bar = $("usBar");
+  bar.style.width = us == null ? "0" : Math.min(100, us / US_MAX * 100) + "%";
+  bar.style.background = us == null ? "var(--dim)" : us < 15 ? "var(--bad)" : us < 30 ? "var(--warn)" : "var(--ok)";
+  $("usNote").textContent = us == null ? (s.gpio_ok ? "측정 실패/범위 밖" : "GPIO 오류") : "";
+
+  // 라인
+  for (let i = 0; i < 4; i++) {
+    const raw = s.line_raw[i];
+    lineEls[i].className = "lc" + (raw < 0 ? " err" : s.line[i] ? " blk" : "");
+    lineEls[i].querySelector("span").textContent = raw < 0 ? "ERR" : "raw " + raw;
+  }
+
+  // 바퀴
+  const m = s.motor, c = s.motor_cmd;
+  wheel("l", m.l_dir, m.l_spd, c.l_dir, c.l_spd);
+  wheel("r", m.r_dir, m.r_spd, c.r_dir, c.r_spd);
+  $("hud").textContent = `L ${m.l_spd ? (m.l_dir ? "+" : "−") + m.l_spd : 0} · R ${m.r_spd ? (m.r_dir ? "+" : "−") + m.r_spd : 0}`;
+  $("servoV").textContent = `${s.servo.pan < 0 ? "--" : s.servo.pan + "°"} / ${s.servo.tilt < 0 ? "--" : s.servo.tilt + "°"}`;
+  $("i2cCnt").textContent = `${s.i2c.tx} / ${s.i2c.errors}`;
+  $("wdCnt").textContent = s.watchdog.trips + (s.watchdog.tripped ? " (방금 정지)" : "");
+  $("i2cErr").textContent = s.i2c.last_err && !s.i2c.ok ? "I2C: " + s.i2c.last_err : "";
+
+  const i = s.i2c;
+  if (i.dry_run) setPill("pI2c", "warn", "I2C dry-run");
+  else if (!i.open) setPill("pI2c", "bad", "I2C 없음");
+  else if (i.stuck) setPill("pI2c", "bad", "I2C 응답 없음");
+  else if (i.tx && !i.ok) setPill("pI2c", "bad", "I2C 오류");
+  else setPill("pI2c", "ok", "I2C OK");
+
+  // 카메라
+  const cam = s.camera;
+  $("camOv").style.display = s.camera_ok ? "none" : "flex";
+  $("camWhy").textContent = cam.opened ? "카메라는 열렸지만 프레임이 들어오지 않음" : "카메라를 열지 못함 (5초마다 재시도)";
+  $("camErr").textContent = cam.err || "";
+  $("camInfo").textContent = s.camera_ok
+    ? `${cam.w}×${cam.h} ← ${cam.src_w}×${cam.src_h} · ${cam.fps.toFixed(1)} fps · ${cam.jpeg ? "JPEG" : "RGB"}`
+    : "";
+  setPill("pCam", s.camera_ok ? "ok" : cam.opened ? "warn" : "bad", s.camera_ok ? "카메라 OK" : "카메라 없음");
+
+  // 전원
+  const p = s.power;
+  $("ext5v").textContent = p.ext5v == null ? "--" : p.ext5v.toFixed(2) + " V";
+  $("ext5v").style.color = p.ext5v != null && p.ext5v < 4.8 ? "var(--bad)" : "";
+  $("coreV").textContent = p.core_v == null ? "--" : p.core_v.toFixed(3) + " V";
+  $("temp").textContent = p.temp_c == null ? "--" : p.temp_c.toFixed(1) + " °C";
+  $("thr").textContent = p.ok ? p.throttled : "vcgencmd 실패";
+  const flags = [];
+  if (p.under_voltage) flags.push(["bad", "지금 저전압"]);
+  if (p.throttling) flags.push(["bad", "스로틀링 중"]);
+  if (p.freq_capped) flags.push(["warn", "클럭 제한"]);
+  if (p.under_voltage_seen) flags.push(["warn", "부팅 후 저전압 발생"]);
+  if (p.ok && !flags.length) flags.push(["ok", "정상"]);
+  $("pflags").innerHTML = flags.map(([c, t]) => `<span class="pill ${c}">${t}</span>`).join("");
+  const pw = !p.ok ? ["warn", "전원 ?"] : p.under_voltage || (p.ext5v != null && p.ext5v < 4.8) ? ["bad", "저전압!"]
+           : p.under_voltage_seen ? ["warn", "전원 주의"] : ["ok", "전원 OK"];
+  setPill("pPow", pw[0], pw[1]);
+
+  // 부저 표시
+  $("buzz").classList.toggle("on", !!s.buzzer);
+}
+
+setInterval(() => {
+  const a = performance.now() - lastMsg;
+  $("age").textContent = lastMsg ? (a > 1000 ? `데이터 ${(a / 1000).toFixed(1)}초 전` : "") : "";
+  if (lastMsg && a > 1500 && ws && ws.readyState === 1) setPill("pConn", "warn", "응답 지연");
+  else if (ws && ws.readyState === 1) setPill("pConn", "ok", "연결됨");
+}, 250);
+
+/* ---------------- 카메라 프레임 ---------------- */
+const cv = $("cv"), ctx = cv.getContext("2d");
+let decoding = false;
+function onFrame(buf) {
+  const u8 = new Uint8Array(buf);
+  if (u8.length < 8) return;
+  const type = u8[0], w = u8[2] | (u8[3] << 8), h = u8[4] | (u8[5] << 8);
+  if (!w || !h) return;
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  if (type === 1) {
+    if (decoding) return; // 디코딩이 밀리면 프레임 버림
+    decoding = true;
+    createImageBitmap(new Blob([u8.subarray(8)], { type: "image/jpeg" }))
+      .then((bmp) => { ctx.drawImage(bmp, 0, 0); bmp.close && bmp.close(); })
+      .catch(() => {}).finally(() => { decoding = false; });
+  } else if (type === 2 && u8.length >= 8 + w * h * 3) {
+    const img = ctx.createImageData(w, h), d = img.data;
+    for (let i = 0, j = 8; i < w * h * 4; i += 4, j += 3) { d[i] = u8[j]; d[i + 1] = u8[j + 1]; d[i + 2] = u8[j + 2]; d[i + 3] = 255; }
+    ctx.putImageData(img, 0, 0);
+  }
+}
+
+/* ---------------- 주행 조작 ---------------- */
+const held = new Set();
+let estop = false, wasMoving = false;
+
+function drive() {
+  const f = (held.has("w") ? 1 : 0) - (held.has("s") ? 1 : 0);
+  const t = (held.has("d") ? 1 : 0) - (held.has("a") ? 1 : 0);
+  const v = +$("spd").value, k = +$("turn").value / 100;
+  let l = 0, r = 0;
+  if (f) {
+    l = r = v * f;
+    if (t > 0) r *= k; else if (t < 0) l *= k;
+  } else if (t) {
+    l = v * t; r = -v * t;  // 제자리 회전
+  }
+  return [Math.round(l), Math.round(r)];
+}
+
+function tick() {
+  for (const b of document.querySelectorAll("#pad button[data-k]")) b.classList.toggle("on", held.has(b.dataset.k));
+  if (estop) { held.clear(); return; }
+  const [l, r] = drive();
+  if (l || r) { send({ cmd: "move", l, r }); wasMoving = true; }
+  else if (wasMoving) { send({ cmd: "stop" }); wasMoving = false; }
+}
+setInterval(tick, 100);
+
+function press(k)   { if (estop) return; if (!held.has(k)) { held.add(k); tick(); } }
+function release(k) { if (held.delete(k)) tick(); }
+function allStop()  { held.clear(); send({ cmd: "stop" }); wasMoving = false; tick(); }
+
+function setEstop(on) {
+  estop = on;
+  allStop();
+  const b = $("estop");
+  b.classList.toggle("latched", on);
+  b.textContent = on ? "비상정지됨 - 클릭하면 해제" : "비상정지 (Space)";
+}
+$("estop").addEventListener("click", () => setEstop(!estop));
+$("padStop").addEventListener("pointerdown", (e) => { e.preventDefault(); allStop(); });
+
+const KEYMAP = { w: "w", a: "a", s: "s", d: "d", arrowup: "w", arrowleft: "a", arrowdown: "s", arrowright: "d" };
+window.addEventListener("keydown", (e) => {
+  const key = e.key.toLowerCase();
+  const onSlider = e.target && e.target.type === "range";
+  if (e.code === "Space") { e.preventDefault(); if (!e.repeat) setEstop(true); return; }
+  if (key === "b") { if (!e.repeat) buzzer(true); return; }
+  if (KEYMAP[key] && !(onSlider && key.startsWith("arrow"))) { e.preventDefault(); press(KEYMAP[key]); }
+});
+window.addEventListener("keyup", (e) => {
+  const key = e.key.toLowerCase();
+  if (key === "b") { buzzer(false); return; }
+  if (KEYMAP[key]) release(KEYMAP[key]);
+});
+window.addEventListener("blur", allStop);
+document.addEventListener("visibilitychange", () => { if (document.hidden) allStop(); });
+
+for (const b of document.querySelectorAll("#pad button[data-k]")) {
+  const k = b.dataset.k;
+  b.addEventListener("pointerdown", (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); press(k); });
+  b.addEventListener("pointerup", () => release(k));
+  b.addEventListener("pointercancel", () => release(k));
+  b.addEventListener("lostpointercapture", () => release(k));
+}
+
+/* ---------------- 슬라이더 / 서보 / 부저 ---------------- */
+$("spd").addEventListener("input", (e) => ($("spdV").textContent = e.target.value));
+$("turn").addEventListener("input", (e) => ($("turnV").textContent = e.target.value + "%"));
+
+const servoTimer = {};
+function sendServo(id, angle) { send({ cmd: "servo", id, angle }); }
+function servoSlider(elId, id) {
+  const el = $(elId);
+  el.addEventListener("input", () => {
+    $(elId + "V").textContent = el.value + "°";
+    if (servoTimer[id]) return;                 // 60ms 간격으로 제한
+    sendServo(id, +el.value);
+    servoTimer[id] = setTimeout(() => { servoTimer[id] = null; sendServo(id, +el.value); }, 60);
+  });
+}
+servoSlider("pan", 1);
+servoSlider("tilt", 2);
+$("center").addEventListener("click", () => {
+  for (const [elId, id] of [["pan", 1], ["tilt", 2]]) { $(elId).value = 90; $(elId + "V").textContent = "90°"; sendServo(id, 90); }
+});
+
+function buzzer(on) { send({ cmd: "buzzer", on }); }
+const bz = $("buzz");
+bz.addEventListener("pointerdown", (e) => { e.preventDefault(); bz.setPointerCapture(e.pointerId); buzzer(true); });
+bz.addEventListener("pointerup", () => buzzer(false));
+bz.addEventListener("lostpointercapture", () => buzzer(false));
+
+connect();
+</script>
+</body>
+</html>
