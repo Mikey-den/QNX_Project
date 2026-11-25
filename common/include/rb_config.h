@@ -1,0 +1,37 @@
+/*
+ * rb_config.h - 프로세스/스레드 우선순위 표 (보고서의 "스레드별 우선순위·정책" 표와 같게 유지)
+ *
+ * QNX: 숫자가 클수록 높음. 일반 사용자 프로세스는 1~63. 정책은 모두 SCHED_RR.
+ * 메시지 전달 시 서버의 수신 스레드는 보낸 클라이언트의 우선순위를 상속받는다
+ * (QNX priority inheritance) -> 서버의 "수신" 우선순위는 따로 높일 필요가 없다.
+ *
+ * 원칙: 안전(정지) > 구동 > 판단 > 센서 타이밍 > 미션 > 영상 > 모니터링
+ */
+#ifndef RB_CONFIG_H
+#define RB_CONFIG_H
+
+/* control_service */
+#define RB_PRIO_CONTROL_WATCHDOG   40   /* 명령 만료 감시 -> 정지 */
+#define RB_PRIO_CONTROL_I2C        35   /* 모터/서보 I2C 전송 */
+#define RB_PRIO_CONTROL_MAIN       30   /* 명령 수신 */
+
+/* decision_service */
+#define RB_PRIO_DECISION_LOOP      30   /* 50Hz 판단 + control 전송 */
+#define RB_PRIO_DECISION_MAIN      25   /* 미션 요청 수신 */
+
+/* sensor_service */
+#define RB_PRIO_SENSOR_MEASURE     28   /* 초음파 에코 시간 측정 (타이밍 민감) */
+#define RB_PRIO_SENSOR_MAIN        24   /* 조회 요청 응답 */
+
+/* missions */
+#define RB_PRIO_OBSTACLE           26   /* 정지는 차선보다 급함 */
+#define RB_PRIO_LANE               20
+
+/* camera_service */
+#define RB_PRIO_CAMERA_MAIN        18   /* 프레임 변환 + 공유메모리 쓰기 + 펄스 */
+#define RB_PRIO_CAMERA_SUB         16   /* 구독 요청 수신 */
+
+/* 펄스 우선순위 (펄스를 받는 스레드가 이 우선순위로 깨어남) */
+#define RB_PULSE_PRIO_FRAME        RB_PRIO_LANE
+
+#endif /* RB_CONFIG_H */

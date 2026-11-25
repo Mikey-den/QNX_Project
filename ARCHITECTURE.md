@@ -1,0 +1,119 @@
+# team10 자율주행 — 프로세스·IPC 구조 (0단계 공통 기반)
+
+`QNX_팀업무분담_및_프로세스구조.pdf`(2026-11-25)의 설계를 코드로 옮긴 것입니다.
+**메시지 규격(`common/include/rb_msg.h`)은 셋이 합의한 뒤에 확정합니다.** 바꾸고 싶은 점은 PR 리뷰나 단톡방에서 말해 주세요.
+
+## 폴더 구성
+
+| 폴더 | 담당 | 내용 |
+|---|---|---|
+| `common/include/` | 공통 (C 관리, 변경은 합의) | `rb_msg.h` 메시지 규격 · `rb_ipc.h` IPC 도우미 · `rb_config.h` 우선순위 표 |
+| `camera_service/` | C | 카메라 프레임 → 공유 메모리, 새 프레임 펄스 |
+| `sensor_service/` | C | 초음파·라인·IR 측정값 제공 |
+| `lane_mission/` | **A** | 차선 인식 + PD → 조향·속도 요청 |
+| `obstacle_mission/` | **B** | 장애물 검출 → 정지·해제 요청 |
+| `decision_service/` | C | 정지 우선 최종 판단, 데이터 만료 검사 |
+| `control_service/` | C | 최종 명령 → 모터, 명령 만료 시 정지 |
+| `rbctl/` | 공통 | 시험 도구 (start/stop/status/watch/drive/servo/sensor) |
+| `dashboard/` | 개발용 | 브라우저 대시보드 (자율주행 프로세스와 **동시 실행 금지**: 같은 모터·GPIO 사용) |
+
+각 폴더가 Momentics 프로젝트 하나 = 프로세스 하나입니다. Momentics에서 **File → Import → Existing Projects into Workspace**로 저장소 폴더를 고르면 7개가 한 번에 들어옵니다.
+
+## 데이터 흐름과 IPC
+
+```
+camera_service ──(공유메모리 /rb_camera_frame + 펄스)──▶ lane_mission ──RB_MSG_LANE_REQ──┐
+                                                                                        ▼
+                                                                                decision_service ──RB_MSG_DRIVE_CMD(20ms마다)──▶ control_service ─▶ 모터
+                                                                                        ▲
+sensor_service ──(RB_MSG_SENSOR_GET 응답)──▶ obstacle_mission ──RB_MSG_OBSTACLE_REQ──────┘
+```
+
+| 연결 | 방식 | 이유 |
+|---|---|---|
+| 미션 → decision, decision → control, obstacle → sensor | **메시지 전달** (`name_attach`/`name_open` + `MsgSend`/`MsgReceive`/`MsgReply`) | 작은 데이터, 동기 응답, 우선순위 상속 |
+| camera → lane | **공유 메모리 + seqlock**, 새 프레임은 **펄스**(`MsgDeliverEvent`) | 프레임이 커서(320×180×3 = 170KB) 복사 전송 부적합. 쓰는 쪽이 읽는 쪽을 기다리지 않음 |
+| 모든 `MsgSend` | `TimerTimeout` 100ms | 서버가 멈춰도 클라이언트는 안 멈춤 |
+
+## 안전 규칙 (decision 판단 순서, 위가 우선)
+
+1. RUN 시작 전(IDLE) → 정지. `rbctl start`로 시작합니다.
+2. 장애물 메시지가 없거나 300ms보다 오래됨 → 정지 (장애물 미션이 죽어도 멈춤)
+3. 장애물 `stop=1` → 정지, `stop=0`이 오면 자동 재출발
+4. 차선 메시지가 없거나 200ms보다 오래됨, 또는 `valid=0` → 정지
+5. 그 외 → 차선 요청의 speed/steer로 주행
+
+추가로 **control은 300ms 동안 명령을 못 받으면 스스로 정지**합니다(decision이 죽어도 멈춤).
+
+## 우선순위 (`rb_config.h`, 모두 SCHED_RR)
+
+| 프로세스 | 스레드 | 우선순위 |
+|---|---|---|
+| control_service | watchdog / i2c / main(수신) | 40 / 35 / 30 |
+| decision_service | loop(50Hz) / main(수신) | 30 / 25 |
+| sensor_service | measure / main(수신) | 28 / 24 |
+| obstacle_mission | main | 26 |
+| lane_mission | main | 20 |
+| camera_service | main / sub(구독 수신) | 18 / 16 |
+
+수신 스레드는 메시지를 보낸 클라이언트의 우선순위를 **상속**합니다. 시험 중 `pidin`에서 decision의 main이 26(obstacle과 같음)으로 보인 것이 이 때문입니다.
+
+## 팀원별 시작점
+
+- **A (`lane_mission/main.c`):** `lane_detect()`와 `pd_control()`만 채우면 됩니다. 구독, 프레임 읽기, 전송은 이미 동작합니다.
+  - 지금 들어 있는 것은 "가장 어두운 열 찾기" 예시입니다.
+  - 실행 옵션: `-s 속도 -p Kp -d Kd -v`
+  - 카메라가 거꾸로 달려 있으면 `luma()`가 180° 돌려서 읽습니다(`upright` 플래그).
+- **B (`obstacle_mission/main.c`):** `judge()`를 개선합니다.
+  - 지금 들어 있는 것: 20cm 미만이면 정지, 30cm를 넘는 상태가 0.5초 유지되면 해제, 센서 3회 연속 실패면 정지.
+  - 실행 옵션: `-s 정지cm -r 해제cm -v`
+- **C:** 1단계에서 `sensor_service`, `camera_service`, `control_service`의 가짜 부분(`TODO(1단계, C)`)을 `dashboard/`의 실제 하드웨어 코드로 바꿉니다.
+
+**0단계에서는 하드웨어 없이 전부 돌아갑니다.**
+- `sensor_service`는 가짜 거리를 냅니다(10~100cm를 10초 주기로 왕복).
+- `camera_service`는 좌우로 움직이는 검은 선 가짜 영상을 냅니다.
+- `control_service`는 모터 대신 로그만 찍습니다.
+
+## 빌드
+
+Git Bash에서:
+```bash
+source /c/Users/limki/qnx800/qnxsdp-env.sh      # 각자 SDP 경로
+for p in control_service decision_service sensor_service camera_service lane_mission obstacle_mission rbctl; do make -C $p; done
+```
+결과물은 `<프로젝트>/aarch64/o-le-g/<프로젝트>_g`입니다. Momentics에서는 프로젝트 우클릭 → Build Project.
+
+## 파이에서 실행·시험
+
+```bash
+mkdir -p ~/rb   # 바이너리를 여기로 scp
+cd ~/rb
+./control_service_g &  ./decision_service_g &  ./sensor_service_g &  ./camera_service_g &
+./obstacle_mission_g & ./lane_mission_g -s 100 &
+./rbctl_g start      # 주행 시작
+./rbctl_g watch      # 0.2초마다 상태
+./rbctl_g stop       # IDLE
+```
+끝낼 때: `slay -f lane_mission_g obstacle_mission_g decision_service_g camera_service_g sensor_service_g control_service_g`
+
+**control만 단독 시험:** decision을 끄고 `./rbctl_g drive 100 100 1` (1초 동안 전진 명령)
+
+### 0단계 시험 결과 (2026-11-25, 파이에서 가짜 데이터로)
+- 가짜 영상 → lane(조향 +0.30) → decision RUN → control 왼쪽 130 / 오른쪽 69: **통과**
+- 가짜 거리 20cm 미만 → STOP_OBSTACLE, 해제 → RUN 반복: **통과**
+- obstacle 종료 → STOP_NO_OBSTACLE_DATA, 재시작 → 복귀: **통과**
+- camera 종료 → STOP_NO_LANE, 재시작 → RUN: **통과**
+- decision 종료 → control이 309ms 후 자체 정지, 재시작 → 복귀: **통과**
+
+## 브랜치 규칙
+
+```
+main ── feature/platform (C)
+     ├─ feature/lane     (A)
+     └─ feature/obstacle (B)
+```
+1. 자기 브랜치로 이동합니다: `git switch feature/lane` (처음이면 `git fetch` 먼저)
+2. 담당 폴더만 수정하고 커밋한 뒤 push: `git push`
+3. 단독 검증이 끝나면 GitHub에서 **PR → main**을 엽니다. 나머지 두 명 중 한 명이 확인하고 병합합니다.
+4. 다른 사람 작업 받기: `git switch feature/lane && git merge origin/main`
+5. **`common/include/`를 바꿀 때는 먼저 합의**하고, `RB_PROTO_VERSION`을 올리고, 모두 다시 빌드합니다.
