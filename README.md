@@ -91,6 +91,8 @@ git push origin feature/lane
 
 **공통 기반 0단계:** 6개 프로세스 골격, IPC, 가짜 입력, 시험 도구가 작업 브랜치에 마련되어 있습니다. 실제 하드웨어를 사용하는 자율주행은 다음 개발 단계입니다.
 
+현재 `main`에는 대시보드와 이 README가 있으며, 6개 프로세스 코드는 `feature/platform`, `feature/lane`, `feature/obstacle` 브랜치에서 확인할 수 있습니다.
+
 - 카메라·센서 서비스는 현재 **가짜 영상·거리**를 제공합니다.
 - 제어 서비스는 현재 **모터 출력 대신 로그**를 출력합니다.
 - Lane의 검은 선 검출은 시험용 예제입니다. 목표 트랙인 **검은 바닥·노란색/흰색 차선**에 맞춰 인식 알고리즘을 개발합니다.
@@ -102,8 +104,8 @@ git push origin feature/lane
 
 | 문서 | 내용 |
 |---|---|
-| [진행 상황](PROGRESS.md) | 완료 항목과 담당별 다음 작업 |
-| [아키텍처 상세](ARCHITECTURE.md) | IPC, 우선순위, 빌드·실행·시험 방법 |
+| [진행 상황](https://github.com/hs-lim67/QNX_project/blob/feature/platform/PROGRESS.md) | 완료 항목과 담당별 다음 작업 |
+| [아키텍처 상세](https://github.com/hs-lim67/QNX_project/blob/feature/platform/ARCHITECTURE.md) | IPC, 우선순위, 빌드·실행·시험 방법 |
 | [대시보드 안내](dashboard/README.md) | GUI 사용법과 하드웨어 확인 방법 |
 | [보드 설정 메모](RPI_SETUP_NOTES.md) | 장치·배선·개발 환경 |
 | [Git 시작 안내](TEAM_GIT_GUIDE.md) | 설치·초기 설정·충돌 해결 |
