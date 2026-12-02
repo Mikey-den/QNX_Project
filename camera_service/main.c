@@ -13,6 +13,8 @@
  *   -u N      카메라 유닛 (기본 RB_CAMERA_UNIT=3, 1 = 컬러바 시뮬레이터)
  *   -R        180° 회전 끔 (카메라를 바로 달았을 때)
  *   -F fps    공유메모리 갱신 최대 fps (기본 제한 없음 = 카메라 속도)
+ *   -p 파일   녹화 재생 (.nv12seq, capture_lap 형식) - 카메라 대신. -x 배속, -l 반복
+ *             예) camera_service -p outer_angle_pan130_tilt82_20261202_115349.nv12seq
  *
  * 스레드
  *   main      (RB_PRIO_CAMERA_MAIN) : 새 프레임을 공유메모리에 쓰고 펄스 전송
@@ -136,17 +138,88 @@ static void make_fake_frame(uint8_t *dst, uint32_t n)
     }
 }
 
+/*
+ * 녹화 재생: capture_lap 형식(.nv12seq) - 프레임마다
+ *   "QNXNV12 <폭> <높이> <센서시각us> <번호>\n" + stride 없는 NV12 (폭*높이*1.5 바이트)
+ * 녹화는 카메라 설치 방향 그대로이므로 실제 카메라와 똑같이 180° 회전해 내보낸다.
+ * 녹화 당시 시간 간격대로 (speed 배속) 공유메모리에 쓰고 펄스를 보낸다.
+ */
+static int replay(const char *path, double speed, int loop, int rotate)
+{
+    /* lane_mission 이 구독할 때까지 최대 10초 기다림 (첫 프레임을 놓치지 않게) */
+    for (int i = 0; i < 100; i++) {
+        pthread_mutex_lock(&sub_lock);
+        int n = nsubs;
+        pthread_mutex_unlock(&sub_lock);
+        if (n > 0) break;
+        usleep(100000);
+    }
+    static uint8_t out[RB_CAM_OUT_W * RB_CAM_OUT_H * 3];
+    uint8_t *nv12 = NULL;
+    size_t cap = 0;
+    uint32_t n = 0;
+    do {
+        FILE *f = fopen(path, "rb");
+        if (!f) { fprintf(stderr, "[camera] %s 열기 실패: %s\n", path, strerror(errno)); return 1; }
+        char hdr[128];
+        long long t0_us = -1;
+        uint64_t wall0 = 0;
+        unsigned w, h, idx, count = 0;
+        long long t_us;
+        while (fgets(hdr, sizeof(hdr), f)) {
+            if (sscanf(hdr, "QNXNV12 %u %u %lld %u", &w, &h, &t_us, &idx) != 4 || !w || !h || (w & 1) || (h & 1)) {
+                fprintf(stderr, "[camera] 녹화 형식 오류 (프레임 %u): %.40s\n", count, hdr);
+                break;
+            }
+            size_t bytes = (size_t)w * h * 3 / 2;
+            if (bytes > cap) {
+                uint8_t *p = realloc(nv12, bytes);
+                if (!p) { fclose(f); free(nv12); return 1; }
+                nv12 = p; cap = bytes;
+            }
+            if (fread(nv12, 1, bytes, f) != bytes)
+                break;
+            camera_hw_nv12_to_rgb(nv12, (int)w, (int)h, (int)w, (size_t)w * h, (int)w,
+                                  out, RB_CAM_OUT_W, RB_CAM_OUT_H, rotate);
+            /* 녹화 당시 간격 맞추기 */
+            if (t0_us < 0) { t0_us = t_us; wall0 = rb_now_ns(); }
+            uint64_t due = wall0 + (uint64_t)((t_us - t0_us) * 1000.0 / speed);
+            uint64_t now = rb_now_ns();
+            if (due > now) {
+                struct timespec ts = { (time_t)((due - now) / 1000000000ULL), (long)((due - now) % 1000000000ULL) };
+                nanosleep(&ts, NULL);
+            }
+            publish(out, rb_now_ns(), n++);
+            if (count == 0)
+                fprintf(stderr, "[camera] 재생 시작: %s (%ux%u, %.1f배속)\n", path, w, h, speed);
+            count++;
+            if (count % 150 == 0)
+                fprintf(stderr, "[camera] 재생 %u프레임 (녹화 %.1f초)\n", count, (t_us - t0_us) / 1e6);
+        }
+        fclose(f);
+        fprintf(stderr, "[camera] 재생 끝: %u프레임%s\n", count, loop ? " - 처음부터 다시" : "");
+    } while (loop);
+    free(nv12);
+    return 0;
+}
+
 int main(int argc, char *argv[])
 {
-    int fake = 0, unit = RB_CAMERA_UNIT, rotate = 1, opt;
-    while ((opt = getopt(argc, argv, "fu:RF:")) != -1) {
+    int fake = 0, unit = RB_CAMERA_UNIT, rotate = 1, loop = 0, opt;
+    const char *play = NULL;
+    double speed = 1.0;
+    while ((opt = getopt(argc, argv, "fu:RF:p:x:l")) != -1) {
         switch (opt) {
         case 'f': fake = 1; break;
         case 'u': unit = atoi(optarg); break;
         case 'R': rotate = 0; break;
         case 'F': min_interval_ms = atoi(optarg) > 0 ? 1000 / atoi(optarg) : 0; break;
+        case 'p': play = optarg; break;
+        case 'x': speed = atof(optarg) > 0 ? atof(optarg) : 1.0; break;
+        case 'l': loop = 1; break;
         default:
-            fprintf(stderr, "사용법: %s [-f 가짜영상] [-u 유닛] [-R 회전끔] [-F 최대fps]\n", argv[0]);
+            fprintf(stderr, "사용법: %s [-f 가짜영상] [-u 유닛] [-R 회전끔] [-F 최대fps]\n"
+                            "       %s -p 녹화.nv12seq [-x 배속] [-l 반복]\n", argv[0], argv[0]);
             return 1;
         }
     }
@@ -165,11 +238,14 @@ int main(int argc, char *argv[])
     pthread_t t;
     rb_thread_start(&t, RB_PRIO_CAMERA_SUB, sub_main, att, "sub");
     fprintf(stderr, "[camera] 시작: %s, 출력 %dx%d%s, shm %s\n",
-            fake ? "가짜 영상" : "카메라", RB_CAM_OUT_W, RB_CAM_OUT_H,
+            play ? "녹화 재생" : fake ? "가짜 영상" : "카메라", RB_CAM_OUT_W, RB_CAM_OUT_H,
             (!fake && rotate) ? " (180° 회전)" : "", RB_SHM_CAMERA);
 
     static uint8_t local[RB_CAM_OUT_W * RB_CAM_OUT_H * 3];
     uint32_t n = 0;
+
+    if (play)
+        return replay(play, speed, loop, rotate);
 
     if (fake) {
         struct timespec next;

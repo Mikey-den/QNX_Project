@@ -97,9 +97,10 @@ double gpio_hw_ultrasonic_cm(void)
     uint64_t rise = ClockCycles();
     while ((v = gpio_read(fd_echo)) == 1)
         if (cyc_us(ClockCycles() - rise) > US_ECHO_TIMEOUT_US)
-            return -1;
+            return US_MAX_CM;          /* 반사가 안 돌아옴 = 앞이 멀리 비어 있음 (고장 아님) */
     double cm = cyc_us(ClockCycles() - rise) / 58.0;
-    return (cm < US_MIN_CM || cm > US_MAX_CM) ? -1 : cm;
+    if (cm > US_MAX_CM) return US_MAX_CM;
+    return cm < US_MIN_CM ? -1 : cm;   /* ECHO 가 아예 안 올라오는 경우만 -1 (센서 이상) */
 }
 
 int gpio_hw_line_raw(int idx)

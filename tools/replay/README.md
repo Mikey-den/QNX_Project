@@ -1,0 +1,44 @@
+# 녹화 재생 시험 (트랙 없이 전체 파이프라인 확인)
+
+트랙에 가지 않고도, A가 녹화한 트랙 영상을 **실제 카메라 대신** 흘려서 차선 인식 → 조향 → 판단 → 모터 명령까지 확인합니다. 모터는 dry-run(`-n`)이라 바퀴가 돌지 않습니다.
+
+## 1. 파이에서 재생
+
+```bash
+cd ~/rb      # 바이너리(*_g)를 복사해 둔 곳
+REC=/data/home/qnxuser/camera_validation_20261127/outer_angle_pan130_tilt82_20261202_115349.nv12seq
+./control_service_g -n -C &          # 모터 안 씀, 서보 안 건드림
+./decision_service_g -O -a -L 0 &    # 장애물 끔(-O), 바로 주행(-a), 도착 판단 끔(-L 0)
+./sensor_service_g -f &              # 가짜 센서
+./camera_service_g -p $REC &         # 녹화 재생 (lane 이 구독할 때까지 기다렸다가 시작)
+./lane_mission_g -s 100 -l /tmp/lane.csv &
+# 재생이 끝나면 (camera_service 가 스스로 종료) lane 을 SIGTERM 으로 끝내야 CSV 가 끝까지 저장됨
+slay -s SIGTERM -f lane_mission_g
+slay -f decision_service_g sensor_service_g control_service_g
+```
+
+- 장애물까지 같이 보려면 `decision_service_g -a -L 0`(`-O` 빼기) + `./obstacle_mission_g &`
+- `camera_service -x 2`: 2배속(단, 시간 관련 판단도 빨라짐), `-l`: 반복 재생
+- 재생 중 `./rbctl_g watch` 로 상태 확인
+
+## 2. PC에서 결과 보기
+
+CSV(`/tmp/lane.csv`)를 PC로 복사한 뒤:
+
+```bash
+python tools/replay/summarize.py lane.csv                       # 구간별 모드 비율, 처리시간, 1초별 조향
+python tools/replay/overlay.py lane.csv 녹화.mp4 out.jpg 3 7.5 17 28.5   # 지정한 초의 장면에 인식 결과 그리기
+```
+
+- 녹화 MP4: `lane_mission/preview/validation/recordings/20261202/` (프레임 번호가 nv12seq 와 1:1)
+- 그림: 노란 점 = 노란선, 흰 원 = 흰선, 초록 = 목표 경로, 하늘색 화살표 = 조향 방향
+- `summarize.py` 의 구간(트랙 0~33초 등)은 바깥 트랙 녹화 기준이라 다른 녹화에서는 고쳐서 쓸 것
+- OpenCV 필요: `pip install opencv-python`
+
+## CSV 열
+
+`frame, t_ms, mode, valid, est, pairs, ypts, wpts, n, e, head, steer, speed, conf, proc_ms, floor, y0..y23, w0..w23, c0..c23`
+
+- `mode`: PAIR / EST / YELLOW / WHITE / HOLD / NONE
+- `y*`/`w*`/`c*`: 띠별(0 = 화면 맨 아래) 노란선·흰선·목표 경로 x 좌표 (640×360 기준, 없으면 빈칸)
+- `floor`: 화면 아래쪽 평균 밝기 (트랙 바닥 약 35~135)

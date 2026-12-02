@@ -16,7 +16,7 @@
 #define IR_ACTIVE_LEVEL  0      /* 장애물 있을 때 GPIO 값 (미확인) */
 
 int    gpio_hw_init(int use_ir);
-double gpio_hw_ultrasonic_cm(void);   /* -1 = 실패/범위 밖. 최대 약 35ms 걸림 */
+double gpio_hw_ultrasonic_cm(void);   /* 2~400cm (400 = 반사 없음, 앞이 비어 있음), -1 = 센서 이상. 최대 약 35ms */
 int    gpio_hw_line_raw(int idx);     /* X1~X4 (0~3) 의 GPIO 값 0/1, -1 = 읽기 실패 */
 int    gpio_hw_ir(int idx);           /* 0=왼쪽 1=오른쪽: 1 = 장애물, -1 = 사용 안 함/실패 */
 

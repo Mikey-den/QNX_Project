@@ -10,15 +10,18 @@
  *   3. RB_MSG_OBSTACLE_REQ 를 decision_service 로 "매 주기" 전송
  *      (decision 은 RB_OBSTACLE_TIMEOUT_MS 동안 이 메시지가 없으면 안전 정지한다)
  *
- * 옵션: -s 정지거리cm(기본 20)  -r 해제거리cm(기본 30)  -v
+ * 옵션: -s 정지거리cm(기본 25)  -r 해제거리cm(기본 35)  -v
+ *
+ * 초음파 값: 400 = 반사 없음(앞이 비어 있음, 정상), -1 = 센서 이상 -> 3회 연속이면 안전 정지
+ * ⚠ 트랙에서 확인: 모서리에서 바깥 칸막이/보드를 장애물로 잘못 보고 서는지. 서면 -s 를 줄일 것.
  */
 #include "rb_ipc.h"
 
 #define PERIOD_MS          50
-#define RELEASE_HOLD_MS   500     /* 해제 거리 이상이 이 시간 동안 유지돼야 재출발 */
+#define RELEASE_HOLD_MS   800     /* 해제 거리 이상이 이 시간 동안 유지돼야 재출발 (손·상자를 치우는 중 출발 방지) */
 #define FAIL_LIMIT          3     /* 연속 실패 횟수 -> 센서 이상 정지 */
 
-static float opt_stop_cm = 20, opt_release_cm = 30;
+static float opt_stop_cm = 25, opt_release_cm = 35;   /* 반응 지연(약 0.15초)만큼 여유 */
 static int   opt_verbose;
 
 /*

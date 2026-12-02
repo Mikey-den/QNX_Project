@@ -1,87 +1,192 @@
 /*
- * lane_mission (팀원 A) - 차선 인식 + PD 추종
+ * lane_mission (팀원 A, 통합 C) - 차선 인식 + 조향 제어
  *
- * ★ 이 파일은 C 가 만든 "틀"이다. 구조(구독 -> 프레임 읽기 -> 계산 -> decision 전송)는 그대로 두고
- *   lane_detect() 와 pd_control() 안쪽을 팀원 A 가 채운다. 다른 파일로 나눠도 된다 (lane.c 등).
+ * 코스: 바깥 트랙. 노란선 = 왼쪽 경계, 흰선 = 오른쪽 경계 (항상 고정).
  *
- * 흐름
- *   1. camera_service 구독 -> 새 프레임마다 RB_PULSE_FRAME 펄스
- *   2. rb_cam_read() 로 공유 메모리에서 프레임 복사
- *   3. lane_detect() : 차선 중앙 대비 오차 계산
- *   4. pd_control()  : 오차 -> steer(-1~1), speed
- *   5. RB_MSG_LANE_REQ 를 decision_service 로 전송
- *   카메라가 멈추면 펄스가 안 오므로 요청도 멈추고, decision 이 만료(RB_LANE_TIMEOUT_MS)로 정지시킨다.
+ * 흐름 (카메라 프레임마다)
+ *   1. camera_service 구독 -> RB_PULSE_FRAME 펄스 -> rb_cam_read() 로 640x360 바로 선 영상 복사
+ *   2. lane_preview (팀원 A 의 검출기): HSV 노랑/흰색 -> 24개 띠 sliding window -> 양쪽 경계 + 중앙 경로
+ *   3. 목표 경로 결정 (mode)
+ *        PAIR   : A 검출기가 양쪽 선으로 경로를 냄
+ *        EST    : A 검출기가 한쪽 선으로 추정 (최근 0.5초 안에 양쪽을 봤을 때)
+ *        YELLOW : (통합 추가) A 검출기가 포기했지만 노란선이 보임 -> 노란선 + 차로폭/2
+ *        WHITE  : (통합 추가) 흰선만 보임 -> 흰선 - 차로폭/2
+ *        HOLD   : 이번 프레임은 경로 없음 -> HOLD_MS 동안 직전 조향을 감속해서 유지 (횡단보도 등)
+ *        NONE   : 경로 없음 -> valid=0 -> decision 이 정지
+ *      차로폭은 양쪽 선이 함께 보일 때마다 "높이에 따른 직선"(원근)으로 학습한다.
+ *      곡선에서 한쪽 선만 오래 보여도 계속 주행하기 위해서다.
+ *      안전장치: 화면 아래가 밝으면(검은 바닥이 아니면) 트랙 아님 -> NONE,
+ *                한쪽 선 모드는 끊김 없이 이어서 따라가는 중이거나, 마지막 양쪽 선 확인 후 -S ms 안에서만.
+ *                한 프레임 사이 경로가 화면 폭 30% 넘게 튀면 버림.
+ *   4. 조향: 경로 점들(앞쪽 구간 우선, 모자라면 화면 아래쪽부터)에 직선을 맞춰
+ *        e    = 그 점들 높이에서 경로가 화면 중앙에서 벗어난 정도 (-1 왼쪽 ~ +1 오른쪽)
+ *        head = 먼 쪽(LOOK_FAR) - 가까운 쪽(LOOK_NEAR) 차이 (경로가 어느 쪽으로 기울었는지)
+ *        steer = Kp*e + Kh*head + Kd*de/dt   (-1 ~ +1, + 가 오른쪽)
+ *   5. 속도: base * (1 - Ks*|steer|), 한쪽 선 모드/HOLD 에서 추가 감속
+ *   6. RB_MSG_LANE_REQ 를 decision_service 로 전송
  *
- * 옵션: -s 속도(기본 0 = 바퀴 안 돌림)  -p Kp  -d Kd  -v (프레임마다 출력)
+ * 옵션
+ *   -s 속도   기본 속도 0~255 (기본 0 = 바퀴 안 돌림, 안전)
+ *   -p Kp  -k Kh  -d Kd  -g Ks   제어 계수 (기본 1.0 / 0.6 / 0.05 / 0.5)
+ *   -o 값     카메라가 정면에서 비뚤어진 만큼 e 보정 (-1~1, 기본 0)
+ *   -S ms     경로를 놓쳤다가 한쪽 선으로 다시 잡을 때, 마지막 양쪽 선 확인 후 허용 시간 (기본 4000)
+ *   -F 밝기   화면 아래쪽 평균 밝기가 이보다 밝으면 트랙 아님 (기본 150, 0~255)
+ *   -l 파일   프레임마다 CSV 기록 (튜닝·재생 분석용)
+ *   -v        프레임마다 화면 출력
  */
 #include <math.h>
+#include <signal.h>
 #include "rb_ipc.h"
+#include "lane_preview.h"
 
-static int   opt_speed = 0;
-static float opt_kp = 1.0f, opt_kd = 0.2f;
-static int   opt_verbose;
+#define LOOK_NEAR   0.85f    /* 화면 높이 비율: 가까운 쪽 */
+#define LOOK_FAR    0.45f    /* 먼 쪽 */
+#define MIN_POINTS  3        /* 조향 계산에 필요한 경로 점 수 */
+#define MAX_POINTS  8        /* 앞쪽 구간 점이 모자랄 때 화면 아래쪽부터 이만큼 사용 */
+#define HOLD_MS     300
+#define JUMP_MAX    0.30f    /* 한쪽 선 모드에서 직전 목표보다 이만큼(화면 폭 비율) 넘게 튀면 버림 */
 
-/* 화면 좌표(바로 세운 기준) (x,y) 의 밝기. 카메라가 거꾸로면(upright=0) 180° 돌려서 읽는다 */
-static inline int luma(const uint8_t *img, const rb_cam_meta_t *m, int x, int y)
+enum { M_NONE, M_PAIR, M_EST, M_YELLOW, M_WHITE, M_HOLD };
+static const char *mode_name[] = { "NONE", "PAIR", "EST", "YELLOW", "WHITE", "HOLD" };
+
+static int   opt_speed = 0, opt_verbose;
+static int   opt_single_ms = 4000, opt_floor_max = 150;
+static float opt_kp = 1.0f, opt_kh = 0.6f, opt_kd = 0.05f, opt_ks = 0.5f, opt_offset = 0;
+static const char *opt_log;
+static volatile sig_atomic_t quit;
+static void on_signal(int s) { quit = s; }
+
+/* ---------------- 차로폭 모델: 폭(y) = wa + wb*y (픽셀) ---------------- */
+static float wa, wb;
+static int   learned;
+
+static float width_at(float y, int w)
 {
-    if (!m->upright) { x = (int)m->width - 1 - x; y = (int)m->height - 1 - y; }
-    const uint8_t *p = img + (size_t)y * m->stride + (size_t)x * 3;
-    return (p[0] * 77 + p[1] * 150 + p[2] * 29) >> 8;
+    float d = wa + wb * y;
+    return d < w * 0.12f ? w * 0.12f : d > w * 1.6f ? w * 1.6f : d;
 }
 
-/*
- * TODO(A): 차선 인식.
- * 지금은 예시: 화면 아래쪽 띠에서 가장 어두운 열 = 검은 선 위치.
- * 리턴: 1 = 인식 성공. *error = -1(선이 왼쪽 끝) ~ +1(오른쪽 끝), *conf = 0~1
- */
-static int lane_detect(const uint8_t *img, const rb_cam_meta_t *m, float *error, float *conf)
+static void learn_width(const lane_result_t *r, int w, int h)
 {
-    int w = (int)m->width, h = (int)m->height;
-    int y0 = h * 3 / 4, y1 = h - 1;
-    long best = -1; int best_x = -1;
-    long sum_all = 0;
-    for (int x = 0; x < w; x++) {
-        long dark = 0;
-        for (int y = y0; y <= y1; y += 2)
-            dark += 255 - luma(img, m, x, y);
-        sum_all += dark;
-        if (dark > best) { best = dark; best_x = x; }
+    double sy = 0, sd = 0, syy = 0, syd = 0, ymin = 1e9, ymax = -1e9;
+    int n = 0;
+    for (int b = 0; b < LANE_BANDS; b++) {
+        float yl = r->yellow_x[b], xr = r->white_x[b], y = r->band_y[b];
+        if (!isfinite(yl) || !isfinite(xr)) continue;
+        float d = xr - yl;
+        if (d < w * 0.15f || d > w * 0.96f) continue;      /* 흰선이 노란선 오른쪽, 그럴듯한 폭만 */
+        sy += y; sd += d; syy += (double)y * y; syd += (double)y * d; n++;
+        if (y < ymin) ymin = y;
+        if (y > ymax) ymax = y;
     }
-    if (best_x < 0 || sum_all == 0)
-        return 0;
-    float mean = (float)sum_all / w;
-    *conf = best > 0 ? 1.0f - mean / (float)best : 0;   /* 대비가 클수록 1 에 가까움 */
-    *error = (best_x - w / 2.0f) / (w / 2.0f);
-    return *conf > 0.3f;
+    if (n < 3 || ymax - ymin < h * 0.15) return;
+    double den = n * syy - sy * sy;
+    if (fabs(den) < 1e-6) return;
+    float b1 = (float)((n * syd - sy * sd) / den), a1 = (float)((sd - b1 * sy) / n);
+    if (b1 <= 0) return;                                    /* 아래로 갈수록 넓어야 정상 */
+    if (!learned) { wa = a1; wb = b1; learned = 1; }
+    else          { wa = wa * 0.7f + a1 * 0.3f; wb = wb * 0.7f + b1 * 0.3f; }
 }
 
-/* TODO(A): PD 제어. dt 는 초 단위 */
-static float pd_control(float error, float dt)
+/* 화면 아래쪽 40% 평균 밝기 (0~255). 검은 트랙 바닥이면 낮다 */
+static int floor_luma(const uint8_t *img, int w, int h, int stride)
 {
-    static float prev = 0;
-    static int first = 1;
-    float d = (first || dt <= 0) ? 0 : (error - prev) / dt;
-    first = 0;
-    prev = error;
-    float s = opt_kp * error + opt_kd * d;
-    return s > 1 ? 1 : s < -1 ? -1 : s;
+    long sum = 0, n = 0;
+    for (int y = h * 6 / 10; y < h; y += 4)
+        for (int x = 0; x < w; x += 4) {
+            const uint8_t *p = img + (size_t)y * stride + (size_t)x * 3;
+            sum += (p[0] * 77 + p[1] * 150 + p[2] * 29) >> 8;
+            n++;
+        }
+    return n ? (int)(sum / n) : 0;
+}
+
+/* ---------------- 띠별 목표 중앙 c[b] 와 mode ---------------- */
+static int build_path(const lane_result_t *r, int w, float c[LANE_BANDS])
+{
+    for (int b = 0; b < LANE_BANDS; b++) c[b] = NAN;
+    if (!r->bands_ok)
+        return M_NONE;
+    if (r->valid) {
+        for (int b = 0; b < LANE_BANDS; b++) c[b] = r->center_x[b];
+        return r->estimated ? M_EST : M_PAIR;
+    }
+    if (!learned)
+        return M_NONE;                       /* 차로폭을 아직 모르면 한쪽 선으로 추정 불가 */
+    /* 한쪽 선 모드: 노란선 우선 (안쪽 경계라 곡선에서 잘 보임) */
+    int ny = 0, nw = 0;
+    float cy[LANE_BANDS], cw[LANE_BANDS];
+    for (int b = 0; b < LANE_BANDS; b++) {
+        float half = width_at(r->band_y[b], w) * 0.5f;
+        cy[b] = cw[b] = NAN;
+        if (isfinite(r->yellow_x[b])) { cy[b] = r->yellow_x[b] + half; ny++; }
+        if (isfinite(r->white_x[b]))  { cw[b] = r->white_x[b]  - half; nw++; }
+    }
+    float *pick = NULL;
+    int mode = M_NONE;
+    if (ny >= MIN_POINTS)      { pick = cy; mode = M_YELLOW; }
+    else if (nw >= MIN_POINTS) { pick = cw; mode = M_WHITE; }
+    if (!pick)
+        return M_NONE;
+    for (int b = 0; b < LANE_BANDS; b++)
+        if (isfinite(pick[b]) && pick[b] > -w * 0.5f && pick[b] < w * 1.5f)
+            c[b] = pick[b];
+    return mode;
+}
+
+/* 경로 점들에 x = a + b*y 직선 맞추기. 앞쪽 구간 점이 모자라면 화면 아래(차에 가까운 쪽)부터.
+ * 쓴 점 수와 그 점들의 평균 y 를 돌려준다 */
+static int fit_path(const lane_result_t *r, const float c[LANE_BANDS], int h,
+                    float *a, float *bb, float *ymean)
+{
+    int use[LANE_BANDS], n = 0;
+    for (int b = 0; b < LANE_BANDS; b++) {
+        float y = r->band_y[b];
+        if (isfinite(c[b]) && y <= h * LOOK_NEAR + 1 && y >= h * LOOK_FAR - 1) use[n++] = b;
+    }
+    if (n < MIN_POINTS) {
+        n = 0;
+        for (int b = 0; b < LANE_BANDS && n < MAX_POINTS; b++)     /* b=0 이 화면 맨 아래 */
+            if (isfinite(c[b])) use[n++] = b;
+    }
+    if (n < 2) return n;
+    double sy = 0, sx = 0, syy = 0, sxy = 0;
+    for (int i = 0; i < n; i++) {
+        float y = r->band_y[use[i]], x = c[use[i]];
+        sy += y; sx += x; syy += (double)y * y; sxy += (double)y * x;
+    }
+    double den = n * syy - sy * sy;
+    if (fabs(den) < 1e-6) return 0;
+    *bb = (float)((n * sxy - sy * sx) / den);
+    *a  = (float)((sx - *bb * sy) / n);
+    *ymean = (float)(sy / n);
+    return n;
 }
 
 int main(int argc, char *argv[])
 {
     int opt;
-    while ((opt = getopt(argc, argv, "s:p:d:v")) != -1) {
+    while ((opt = getopt(argc, argv, "s:p:k:d:g:o:S:F:l:v")) != -1) {
         switch (opt) {
         case 's': opt_speed = atoi(optarg); break;
         case 'p': opt_kp = (float)atof(optarg); break;
+        case 'k': opt_kh = (float)atof(optarg); break;
         case 'd': opt_kd = (float)atof(optarg); break;
+        case 'g': opt_ks = (float)atof(optarg); break;
+        case 'o': opt_offset = (float)atof(optarg); break;
+        case 'S': opt_single_ms = atoi(optarg); break;
+        case 'F': opt_floor_max = atoi(optarg); break;
+        case 'l': opt_log = optarg; break;
         case 'v': opt_verbose = 1; break;
         default:
-            fprintf(stderr, "사용법: %s [-s 속도0~255] [-p Kp] [-d Kd] [-v]\n", argv[0]);
+            fprintf(stderr, "사용법: %s [-s 속도] [-p Kp] [-k Kh] [-d Kd] [-g Ks] [-o 중앙보정] "
+                            "[-S 한쪽선ms] [-F 바닥밝기] [-l 기록.csv] [-v]\n", argv[0]);
             return 1;
         }
     }
     rb_set_self(RB_PRIO_LANE, "main");
+    signal(SIGINT, on_signal);
+    signal(SIGTERM, on_signal);
 
     int chid = ChannelCreate(_NTO_CHF_PRIVATE);
     rb_client_t cam = RB_CLIENT_INIT(RB_NAME_CAMERA);
@@ -97,52 +202,154 @@ int main(int argc, char *argv[])
         fprintf(stderr, "[lane] 공유메모리 %s 열기 실패\n", RB_SHM_CAMERA);
         return 1;
     }
-    fprintf(stderr, "[lane] 시작: %ux%u, speed=%d Kp=%.2f Kd=%.2f\n",
-            ci.width, ci.height, opt_speed, opt_kp, opt_kd);
+    int W = (int)ci.width, H = (int)ci.height;
+    lane_preview_t *det = lane_preview_create(W, H);
+    uint8_t *img = malloc(RB_CAM_MAX_BYTES), *mask = malloc((size_t)W * H * 3), *ovl = malloc((size_t)W * H * 3);
+    if (!det || !img || !mask || !ovl) {
+        fprintf(stderr, "[lane] 메모리 부족\n");
+        return 1;
+    }
+    FILE *log = opt_log ? fopen(opt_log, "w") : NULL;
+    if (opt_log && !log)
+        fprintf(stderr, "[lane] 기록 파일 %s 열기 실패: %s\n", opt_log, strerror(errno));
+    if (log) {
+        fprintf(log, "frame,t_ms,mode,valid,est,pairs,ypts,wpts,n,e,head,steer,speed,conf,proc_ms,floor");
+        for (int b = 0; b < LANE_BANDS; b++) fprintf(log, ",y%d", b);
+        for (int b = 0; b < LANE_BANDS; b++) fprintf(log, ",w%d", b);
+        for (int b = 0; b < LANE_BANDS; b++) fprintf(log, ",c%d", b);
+        fprintf(log, "\n");
+    }
+    fprintf(stderr, "[lane] 시작: %dx%d, speed=%d Kp=%.2f Kh=%.2f Kd=%.2f Ks=%.2f, 한쪽선 %dms, 바닥밝기<=%d%s%s\n",
+            W, H, opt_speed, opt_kp, opt_kh, opt_kd, opt_ks, opt_single_ms, opt_floor_max,
+            log ? ", 기록 " : "", log ? opt_log : "");
 
-    static uint8_t img[RB_CAM_MAX_BYTES];
-    uint32_t seq = 0, last_frame = 0;
-    uint64_t last_stamp = 0;
-    int last_err = 0;
+    uint32_t seq = 0, last_frame = UINT32_MAX;
+    uint64_t t0 = 0, last_good_ns = 0, last_pair_ns = 0, prev_stamp = 0;
+    float prev_e = 0, last_steer = 0, prev_mid_x = W * 0.5f;
+    int last_err = 0, last_mode = -1, have_prev_e = 0;
+    unsigned mode_count[6] = { 0 };
 
-    for (;;) {
+    while (!quit) {
         struct _pulse p;
-        if (MsgReceivePulse(chid, &p, sizeof(p), NULL) == -1)
+        if (MsgReceivePulse(chid, &p, sizeof(p), NULL) == -1 || p.code != RB_PULSE_FRAME)
             continue;
-        if (p.code != RB_PULSE_FRAME)
-            continue;
-
         rb_cam_meta_t m;
-        if (rb_cam_read(shm, img, sizeof(img), &m) != 0 || m.frame_no == last_frame)
+        if (rb_cam_read(shm, img, RB_CAM_MAX_BYTES, &m) != 0 || m.frame_no == last_frame)
             continue;
-        if (last_frame && m.frame_no != last_frame + 1 && opt_verbose)
-            fprintf(stderr, "[lane] 프레임 %u개 건너뜀\n", m.frame_no - last_frame - 1);
+        if ((int)m.width != W || (int)m.height != H)
+            continue;
         last_frame = m.frame_no;
+        if (!t0) t0 = m.stamp_ns;
 
-        float error = 0, conf = 0;
-        int ok = lane_detect(img, &m, &error, &conf);
-        float dt = last_stamp ? (m.stamp_ns - last_stamp) / 1e9f : 0;
-        last_stamp = m.stamp_ns;
-        float steer = ok ? pd_control(error, dt) : 0;
+        uint64_t tp = rb_now_ns();
+        lane_result_t r;
+        lane_preview_process_at(det, img, W, H, m.upright ? 0 : 1, mask, ovl, &r, m.stamp_ns / 1e6);
+        int fl = floor_luma(img, W, H, (int)m.stride);
+        int on_floor = fl <= opt_floor_max;
+        if (r.bands_ok && on_floor) learn_width(&r, W, H);
+
+        float c[LANE_BANDS];
+        int mode = build_path(&r, W, c);
+        if (!on_floor) {
+            mode = M_NONE;
+            for (int b = 0; b < LANE_BANDS; b++) c[b] = NAN;
+        }
+        if (mode == M_PAIR || mode == M_EST)
+            last_pair_ns = m.stamp_ns;
+        /* 한쪽 선 모드 허용 조건 (트랙 밖 물체를 선으로 오인하는 것 방지)
+         *   - 직전 프레임까지 경로를 끊김 없이 따라오는 중이면 계속 허용 (장애물로 오래 서 있어도 재출발 가능)
+         *   - 경로를 놓쳤다가 다시 잡는 경우에는 최근 -S ms 안에 양쪽 선을 확인했어야 함 */
+        if (mode == M_YELLOW || mode == M_WHITE) {
+            int continuing = last_good_ns && (m.stamp_ns - last_good_ns) / 1000000ULL <= HOLD_MS;
+            int recent_pair = last_pair_ns && (m.stamp_ns - last_pair_ns) / 1000000ULL <= (uint64_t)opt_single_ms;
+            if (!continuing && !recent_pair)
+                mode = M_NONE;
+        }
+
+        float a = 0, bb = 0, ym = 0, e = 0, head = 0, steer = 0, conf = 0;
+        int n = mode != M_NONE ? fit_path(&r, c, H, &a, &bb, &ym) : 0;
+        if (mode != M_NONE && n >= MIN_POINTS) {
+            float x_mid  = a + bb * ym;
+            float x_near = a + bb * H * LOOK_NEAR;
+            float x_far  = a + bb * H * LOOK_FAR;
+            /* 한쪽 선 모드에서 경로가 갑자기 튀면 (다른 선을 잘못 잡은 것) 버림 */
+            if ((mode == M_YELLOW || mode == M_WHITE) && last_good_ns &&
+                fabsf(x_mid - prev_mid_x) > W * JUMP_MAX) {
+                mode = M_NONE;
+            } else {
+                e    = (x_mid - W * 0.5f) / (W * 0.5f) - opt_offset;
+                head = (x_far - x_near) / (W * 0.5f);
+                float dt = prev_stamp ? (m.stamp_ns - prev_stamp) / 1e9f : 0;
+                float de = (have_prev_e && dt > 0) ? (e - prev_e) / dt : 0;
+                steer = opt_kp * e + opt_kh * head + opt_kd * de;
+                steer = steer > 1 ? 1 : steer < -1 ? -1 : steer;
+                prev_e = e; have_prev_e = 1;
+                prev_mid_x = x_mid;
+                last_steer = steer;
+                last_good_ns = m.stamp_ns;
+                conf = (mode == M_PAIR || mode == M_EST) ? r.confidence : 0.3f;
+            }
+        } else {
+            mode = M_NONE;
+        }
+        if (mode == M_NONE && on_floor && last_good_ns &&
+            (m.stamp_ns - last_good_ns) / 1000000ULL <= HOLD_MS) {
+            mode = M_HOLD;
+            steer = last_steer;
+            conf = 0.1f;
+        }
+        if (mode == M_NONE)
+            have_prev_e = 0;
+        prev_stamp = m.stamp_ns;
+
+        float sp = opt_speed * (1.0f - opt_ks * fabsf(steer));
+        if (mode == M_YELLOW || mode == M_WHITE) sp *= 0.8f;
+        if (mode == M_HOLD) sp *= 0.6f;
+        if (sp < 0) sp = 0;
 
         rb_lane_req_t q;
         memset(&q, 0, sizeof(q));
         rb_hdr_init(&q.hdr, RB_MSG_LANE_REQ, seq++);
         q.hdr.stamp_ns = m.stamp_ns;          /* 판단에 쓴 프레임 시각 (만료 판단 기준) */
-        q.valid = (int16_t)ok;
-        q.speed = (int16_t)opt_speed;
+        q.valid = (int16_t)(mode != M_NONE);
+        q.speed = (int16_t)(sp + 0.5f);
         q.steer = steer;
-        q.error = error;
+        q.error = e;
         q.confidence = conf;
-
-        rb_reply_t r;
-        rc = rb_client_send(&dec, &q, sizeof(q), &r, sizeof(r));
+        rb_reply_t rr;
+        rc = rb_client_send(&dec, &q, sizeof(q), &rr, sizeof(rr));
         if (rc && !last_err)
             fprintf(stderr, "[lane] decision 전송 실패: %s\n", strerror(rc));
         last_err = rc;
 
+        float proc_ms = (rb_now_ns() - tp) / 1e6f;
+        mode_count[mode]++;
+        if (mode != last_mode) {
+            if (opt_verbose || mode == M_NONE || last_mode == M_NONE)
+                fprintf(stderr, "[lane] %7.2fs 모드 %s%s\n", (m.stamp_ns - t0) / 1e9, mode_name[mode],
+                        on_floor ? "" : " (트랙 바닥 아님)");
+            last_mode = mode;
+        }
         if (opt_verbose)
-            printf("[lane] #%u ok=%d err=%+.2f conf=%.2f steer=%+.2f\n",
-                   m.frame_no, ok, error, conf, steer);
+            printf("[lane] #%u %-6s e=%+.2f head=%+.2f steer=%+.2f sp=%3d n=%d %.1fms\n",
+                   m.frame_no, mode_name[mode], e, head, steer, q.speed, n, proc_ms);
+        if (log) {
+            fprintf(log, "%u,%.1f,%s,%d,%d,%d,%d,%d,%d,%.4f,%.4f,%.4f,%d,%.3f,%.2f,%d", m.frame_no,
+                    (m.stamp_ns - t0) / 1e6, mode_name[mode], r.valid, r.estimated, r.observed_pairs,
+                    r.yellow_points, r.white_points, n, e, head, steer, q.speed, conf, proc_ms, fl);
+            const float *arr[3] = { r.yellow_x, r.white_x, c };
+            for (int k = 0; k < 3; k++)
+                for (int b = 0; b < LANE_BANDS; b++) {
+                    float v = (r.bands_ok || k == 2) ? arr[k][b] : NAN;
+                    if (isfinite(v)) fprintf(log, ",%.1f", v); else fprintf(log, ",");
+                }
+            fprintf(log, "\n");
+            if (m.frame_no % 30 == 0) fflush(log);
+        }
     }
+    fprintf(stderr, "[lane] 종료: PAIR %u EST %u YELLOW %u WHITE %u HOLD %u NONE %u\n",
+            mode_count[M_PAIR], mode_count[M_EST], mode_count[M_YELLOW],
+            mode_count[M_WHITE], mode_count[M_HOLD], mode_count[M_NONE]);
+    if (log) fclose(log);
+    return 0;
 }

@@ -4,7 +4,13 @@
 #ifndef CAMERA_HW_H
 #define CAMERA_HW_H
 
+#include <stddef.h>
 #include <stdint.h>
+
+/* NV12 -> RGB888 최근접 축소 (+180° 회전). 실제 카메라와 녹화 재생이 같이 쓴다 */
+void camera_hw_nv12_to_rgb(const uint8_t *src, int sw, int sh, int ystride,
+                           size_t uv_offset, int uv_stride,
+                           uint8_t *out, int ow, int oh, int rotate180);
 
 /* 새 프레임이 준비될 때마다 호출됨 (카메라 라이브러리 스레드에서). rgb 는 w*h*3, 바로 세운 영상 */
 typedef void (*camera_frame_cb_t)(const uint8_t *rgb, int w, int h, uint64_t stamp_ns);

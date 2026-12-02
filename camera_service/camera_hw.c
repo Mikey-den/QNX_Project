@@ -29,12 +29,40 @@ static inline void yuv2rgb(int y, int u, int v, uint8_t *o)
     o[2] = clamp8((298 * c + 516 * d + 128) >> 8);
 }
 
+void camera_hw_nv12_to_rgb(const uint8_t *src, int sw, int sh, int ystride,
+                           size_t uv_offset, int uv_stride,
+                           uint8_t *out, int ow, int oh, int rotate180)
+{
+    for (int oy = 0; oy < oh; oy++) {
+        int sy = oy * sh / oh;
+        if (rotate180) sy = sh - 1 - sy;
+        const uint8_t *row = src + (size_t)sy * ystride;
+        const uint8_t *uvrow = src + uv_offset + (size_t)(sy / 2) * uv_stride;
+        uint8_t *o = out + (size_t)oy * ow * 3;
+        for (int ox = 0; ox < ow; ox++, o += 3) {
+            int sx = ox * sw / ow;
+            if (rotate180) sx = sw - 1 - sx;
+            const uint8_t *uv = uvrow + (sx & ~1);
+            yuv2rgb(row[sx], uv[0], uv[1], o);
+        }
+    }
+}
+
 static void vf_callback(camera_handle_t h, camera_buffer_t *b, void *arg)
 {
     (void)h; (void)arg;
     uint64_t stamp = rb_now_ns();
     const uint8_t *src = b->framebuf;
     int sw, sh, stride;
+    if (b->frametype == CAMERA_FRAMETYPE_NV12 && src) {
+        const camera_frame_nv12_t *d = &b->framedesc.nv12;
+        src_w = (int)d->width; src_h = (int)d->height; src_type = b->frametype;
+        camera_hw_nv12_to_rgb(src, (int)d->width, (int)d->height, (int)d->stride,
+                              (size_t)d->uv_offset, (int)d->uv_stride, out_buf, out_w, out_h, rot);
+        err[0] = 0;
+        frame_cb(out_buf, out_w, out_h, stamp);
+        return;
+    }
     switch (b->frametype) {
     case CAMERA_FRAMETYPE_NV12:
         sw = b->framedesc.nv12.width; sh = b->framedesc.nv12.height; stride = b->framedesc.nv12.stride; break;
