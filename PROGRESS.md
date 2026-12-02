@@ -25,14 +25,15 @@ git fetch && git switch feature/integration
 - `~/rb/`: 최신 실행 파일(`*_g`), `run_track.sh`, `stop_track.sh`, 주행 기록 `logs/runNN/`
 - `~/dashboard/`: `raspbot_dash`(모니터 모드는 `-M`), `autostart.sh`
 - 부팅 자동 실행: `/system/etc/startup/post_startup.sh` 끝에 호출 추가 (원본 백업 `post_startup.sh.bak-team10`)
-- Wi-Fi 설정: `/data/var/etc/settings/wpa_supplicant.conf`에 핫스팟 **`ASDF`** 추가(우선순위 200, 비밀번호는 팀 단톡방 참고). 원본 백업 `wpa_supplicant.conf.bak-team10`
+- **Wi-Fi: 휴대폰 핫스팟 `Asdf`에 자동 연결 ✅** (2.4GHz·WPA2, 비밀번호는 팀 단톡방). 12-02 기준 파이 주소 `10.21.80.175`(핫스팟이 줌, 바뀔 수 있음). 무선으로 대시보드·SSH 모두 확인
+  - 설정 파일 `/data/var/etc/settings/wpa_supplicant.conf` (원본 백업 `.bak-team10`). **직접 고치지 말고 `sh ~/rb/wifi_fix.sh 이름 비번`을 쓸 것.** 날짜가 1970이면 부팅 때 SD카드 예시 파일로 덮어써짐([TRACK_RUN.md §1](TRACK_RUN.md))
+  - `dhcpcd.conf`: `bcm0`은 DHCP로 받고, 못 받으면 `192.168.138.2` (원본 백업 `.bak-team10`)
+  - 상태 확인: `sudo python3 ~/rb/wpa_query.py`
 
 ### ⚠️ 해결 안 된 문제 (중요한 순서)
 1. **실제 트랙 주행 시험:** [TRACK_RUN.md §3](TRACK_RUN.md) 순서대로. 조향 계수(KP/KH)와 속도, 바퀴 최소 출력(`MINPWM`)은 현장에서 맞춰야 합니다.
-2. **랜선이 약 10초씩 끊김:** 핫스팟이 없으면 파이가 Wi-Fi를 5초마다 검색하는데, 그때 랜도 끊기는 것으로 보입니다(원인 미확정). 핫스팟에 붙으면 검색이 멈춰서 나아질 것으로 예상합니다.
-3. **ASDF 핫스팟에 아직 안 붙음:** 설정은 넣었지만 1분 내 연결 안 됨.
-   - 휴대폰 핫스팟을 **WPA2**, **2.4GHz(아이폰은 "호환성 최대화")**로 설정한 뒤 파이를 재부팅(`sudo shutdown`)해 보세요.
-   - **파이 Wi-Fi 주소가 `192.168.138.2`로 고정**이라, 핫스팟이 다른 주소 대역(예: 172.20.10.x, 192.168.43.x)이면 붙어도 통신이 안 됩니다. 그때는 `/system/etc/dhcpcd/dhcpcd.conf`의 `interface bcm0` 아래 `static` 두 줄을 주석 처리하고 재부팅하세요. 주소를 자동으로 받으며, 받은 주소는 랜선으로 접속해 `ifconfig bcm0`으로 확인합니다.
+2. **랜선 불안정:** 12-02에 랜 ping 손실이 15~90%였습니다. Wi-Fi 검색 때문이라고 추정했지만, Wi-Fi 연결 후에도 계속돼서 **원인 미확정**입니다(랜선, 포트, 노트북 어댑터 의심). **Wi-Fi로 쓰면 영향 없습니다.**
+3. **Wi-Fi 설정이 재부팅 뒤에도 유지되는지 미확인:** 날짜 보호를 넣었지만 재부팅 시험은 안 했습니다.
 4. **보라색 조명에서 노란선 인식 실패** (125° 녹화 69~75초): A의 HSV 색 범위 점검 필요.
 5. **규격 v2 합의**와 `main` 병합(PR): `rb_msg.h` v2(주행 단계), `RB_LANE_CMD_*`(차로 명령)
 6. **제출물:** 새 PC에서 zip 빌드 확인, 보고서(구조도 [docs/architecture.svg](docs/architecture.svg) 사용 가능), 시연 영상
