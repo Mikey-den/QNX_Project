@@ -1,0 +1,22 @@
+{
+  "frames": 1866,
+  "valid_frames": 929,
+  "invalid_frames": 937,
+  "longest_invalid_run": 238,
+  "valid_to_invalid": 35,
+  "recorded_seconds": 124.955,
+  "avg_process_ms": 21.516,
+  "estimated_frames": 20,
+  "max_history_age_ms": 399.9,
+  "roi": [
+    0.0,
+    0.24,
+    1.0,
+    0.24,
+    1.0,
+    1.0,
+    0.0,
+    1.0
+  ],
+  "source": "/data/home/qnxuser/camera_validation_20261127/manual_track_20261201_185845.nv12seq"
+}
