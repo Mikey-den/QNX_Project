@@ -72,7 +72,7 @@ mkdir -p /data/home/qnxuser/camera-test
 ./export_recording_preview INPUT.nv12seq preview.mjpg
 ```
 
-exporter의 결과는 512×288 연속 JPEG다. 노트북 FFmpeg로 실제 기록 시각에 따른 FPS를 지정해 MP4로 변환할 수 있다. 아래 경로는 이 작업 당시의 보관 위치이며 원본/영상은 Git에 넣지 않는다.
+exporter의 결과는 512×288 연속 JPEG다. 노트북 FFmpeg로 실제 기록 시각에 따른 FPS를 지정해 MP4로 변환할 수 있다. 아래 경로는 초기 검증 녹화의 보관 위치다. NV12SEQ 원본은 Git에 넣지 않는다. 이후 사용자가 요청한 각도별 보기용 MP4 세 개는 별도로 [2026-12-02 녹화 모음](validation/recordings/20261202/README.md)에 보관한다.
 
 - QNX 원본: `/data/home/qnxuser/camera_validation_20261127/manual_track_20261201_185845.nv12seq`
 - 노트북 보기용: `C:/Users/ss/qnx_project/diagnostics/capture-validation-20261127/manual-recordings/20261201_185845/manual-track-preview.mp4`
