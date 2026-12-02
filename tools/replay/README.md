@@ -17,6 +17,7 @@ slay -s SIGTERM -f lane_mission_g
 slay -f decision_service_g sensor_service_g control_service_g
 ```
 
+- 바깥·안쪽 차로가 섞인 녹화는 `lane_mission_g -T auto ...` (노란선 위치로 차로 모드 자동 전환, 시험용)
 - 장애물까지 같이 보려면 `decision_service_g -a -L 0`(`-O` 빼기) + `./obstacle_mission_g &`
 - `camera_service -x 2`: 2배속(단, 시간 관련 판단도 빨라짐), `-l`: 반복 재생
 - 재생 중 `./rbctl_g watch` 로 상태 확인
@@ -41,7 +42,9 @@ python tools/replay/overlay_video.py lane.csv 녹화.mp4 결과.mp4 [시작초 �
 
 ## CSV 열
 
-`frame, t_ms, mode, valid, est, pairs, ypts, wpts, n, e, head, steer, speed, conf, proc_ms, floor, y0..y23, w0..w23, c0..c23`
+`frame, t_ms, mode, valid, est, pairs, ypts, wpts, n, e, head, steer, speed, conf, proc_ms, floor, lane, y0..y23, w0..w23, c0..c23`
+
+- `lane`: 차로 모드 OUTER(노란선 왼쪽) / INNER(노란선 오른쪽) — 결과 영상 오른쪽 위에 표시
 
 - `mode`: PAIR / EST / YELLOW / WHITE / HOLD / NONE
 - `y*`/`w*`/`c*`: 띠별(0 = 화면 맨 아래) 노란선·흰선·목표 경로 x 좌표 (640×360 기준, 없으면 빈칸)

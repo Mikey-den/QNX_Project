@@ -6,6 +6,7 @@
   노란 점 = 노란선 검출, 흰 원 = 흰선 검출, 초록 점 = 목표 경로
   하늘색 화살표 = 조향 방향/크기, 왼쪽 위 = 시간·모드·조향·속도
   모드 색: PAIR 초록 / EST 연두 / YELLOW 노랑 / WHITE 흰색 / HOLD 주황 / NONE 빨강(정지)
+  오른쪽 위 = 차로 모드 (OUTER 바깥: 노란선 왼쪽 / INNER 안쪽: 노란선 오른쪽), CSV 에 lane 열이 있을 때
 """
 import csv, math, sys
 import cv2
@@ -67,6 +68,11 @@ while True:
     cv2.putText(canvas, mode, (8, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 0, 0), 2)
     label = "STOP" if mode == "NONE" else f"steer {st:+.2f}  speed {int(r['speed']):3d}"
     cv2.putText(canvas, f"{t:5.1f}s  {label}", (120, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (255, 255, 255), 1)
+    lane = r.get("lane")
+    if lane:   # 차로 모드: OUTER(노란선 왼쪽) 파랑 / INNER(노란선 오른쪽) 보라
+        col = (200, 120, 30) if lane == "OUTER" else (180, 60, 160)
+        cv2.rectangle(canvas, (W - 112, 4), (W - 4, BAR - 4), col, -1)
+        cv2.putText(canvas, lane, (W - 102, 24), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (255, 255, 255), 2)
     writer.write(canvas)
     written += 1
 

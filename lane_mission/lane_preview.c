@@ -11,6 +11,7 @@ struct lane_preview {
     int w,h;double transform[8];int *map;unsigned char *labels;
     double last_frame_ms,last_full_ms;int stable_frames,confirmed;
     float width_a,width_b,center_fit[3],profile_center[BANDS],train_min_y,train_max_y;
+    int yellow_left;   /* 통합: 1 = 노란선이 왼쪽(바깥 차로), 0 = 오른쪽(안쪽 차로) */
 };
 static void reset_history(lane_preview_t *p) {
     p->last_full_ms=0;p->stable_frames=0;p->confirmed=0;
@@ -86,7 +87,7 @@ int lane_preview_set_roi(lane_preview_t *p,const float q[8]) {
 lane_preview_t *lane_preview_create(int w,int h) {
     if(w<32 || h<32 || w>1920 || h>1080)return NULL;
     lane_preview_t *p=calloc(1,sizeof(*p));if(!p)return NULL;
-    p->w=w;p->h=h;p->map=malloc((size_t)w*h*sizeof(int));p->labels=malloc((size_t)w*h);
+    p->w=w;p->h=h;p->yellow_left=1;p->map=malloc((size_t)w*h*sizeof(int));p->labels=malloc((size_t)w*h);
     if(!p->map || !p->labels){lane_preview_destroy(p);return NULL;}
     const float roi[8]={0,0,1,0,1,1,0,1};
     if(lane_preview_set_roi(p,roi)){lane_preview_destroy(p);return NULL;}
@@ -121,7 +122,9 @@ static void trace_color(const lane_preview_t *p,int color,int history,float poin
     float previous=NAN,slope=0;int previous_band=-1,misses=0;
     for(int b=0;b<BANDS;b++) {
         int y0=p->h*(BANDS-b-1)/BANDS,y1=p->h*(BANDS-b)/BANDS;float y=(y0+y1-1)*.5f;
-        float target=color==1?p->w*.25f:p->w*.75f,margin=(float)p->w;
+        /* 통합: 첫 탐색 위치만 차로 배치에 따름. 나머지(폭·추정)는 부호 있는 폭이라 좌우 대칭으로 동작 */
+        int left=(color==1)==(p->yellow_left!=0);
+        float target=left?p->w*.25f:p->w*.75f,margin=(float)p->w;
         if(history){target=p->profile_center[b]+(color==1?-.5f:.5f)*modeled_width(p,y);margin=p->w*.13f;}
         else if(isfinite(previous)) {target=previous+slope*(b-previous_band);margin=p->w*.16f;}
         if(!history && misses>=5 && previous_band>=0){points[b]=NAN;continue;}
@@ -163,6 +166,12 @@ static void dot(uint8_t *out,int w,int h,int x,int y,int radius,int color) {
 static void line(uint8_t *out,int w,int h,float x0,int y0,float x1,int y1,int color) {
     int n=abs(y1-y0)+(int)fabsf(x1-x0)+1;
     for(int i=0;i<=n;i++) {float t=(float)i/n;dot(out,w,h,(int)lroundf(x0+(x1-x0)*t),(int)lroundf(y0+(y1-y0)*t),color>=3?2:1,color);}
+}
+/* 통합: 차로 배치 설정. 바뀌면 추적 기록(폭·경로)을 버리고 새로 학습 */
+void lane_preview_set_layout(lane_preview_t *p,int yellow_left) {
+    if(!p)return;
+    yellow_left=yellow_left?1:0;
+    if(p->yellow_left!=yellow_left){p->yellow_left=yellow_left;reset_history(p);}
 }
 /* 통합: 띠별 좌표를 결과로 내보냄 */
 static void export_bands(lane_result_t *r,const float *ys,const float *yellow,const float *white,const float *center) {

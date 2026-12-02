@@ -81,8 +81,14 @@ typedef struct {
 
 typedef struct {
     int32_t  status;     /* EOK(0) 또는 errno */
-    int32_t  reserved;
+    int32_t  reserved;   /* RB_MSG_LANE_REQ 응답에서는 차로 명령 (RB_LANE_CMD_*), 그 외 0 */
 } rb_reply_t;
+
+/* decision -> lane 차로 명령 (LANE_REQ 응답의 rb_reply_t.reserved). 장애물 회피용.
+ * 0 = 명령 없음(지금 차로 유지)이라 기존 decision(항상 0)과 호환 -> 버전 그대로. 팀 합의 대기 */
+#define RB_LANE_CMD_NONE    0
+#define RB_LANE_CMD_OUTER   1    /* 바깥 차로: 노란선 왼쪽, 흰선 오른쪽 */
+#define RB_LANE_CMD_INNER   2    /* 안쪽 차로: 흰선 왼쪽, 노란선 오른쪽 */
 
 /* ---------------------------------------------------------------------------
  * lane_mission -> decision  (팀원 A)

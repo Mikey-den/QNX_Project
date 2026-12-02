@@ -1,7 +1,12 @@
 /*
  * lane_mission (팀원 A, 통합 C) - 차선 인식 + 조향 제어
  *
- * 코스: 바깥 트랙. 노란선 = 왼쪽 경계, 흰선 = 오른쪽 경계 (항상 고정).
+ * 차로 모드 (노란선은 두 차로 사이 중앙선)
+ *   OUTER 바깥 차로 (기본, 대회 코스): 노란선 = 왼쪽 경계, 흰선 = 오른쪽 경계
+ *   INNER 안쪽 차로 (장애물 회피용)  : 흰선 = 왼쪽 경계, 노란선 = 오른쪽 경계
+ *   바뀌는 것: 검출기의 첫 탐색 위치(노랑 25%/75%), 한쪽 선 추정 방향(노란선 ± 폭/2), 차로폭 모델(차로별)
+ *   전환 방법: -T outer|inner (시작 시), decision 응답의 차로 명령 (주행 중, 회피용),
+ *              -T auto (시험용: 차 가까이의 노란선이 화면 왼쪽 40% 안이면 바깥, 오른쪽 40% 안이면 안쪽, 8프레임 연속일 때)
  *
  * 흐름 (카메라 프레임마다)
  *   1. camera_service 구독 -> RB_PULSE_FRAME 펄스 -> rb_cam_read() 로 640x360 바로 선 영상 복사
@@ -31,6 +36,7 @@
  *   -o 값     카메라가 정면에서 비뚤어진 만큼 e 보정 (-1~1, 기본 0)
  *   -S ms     경로를 놓쳤다가 한쪽 선으로 다시 잡을 때, 마지막 양쪽 선 확인 후 허용 시간 (기본 4000)
  *   -F 밝기   화면 아래쪽 평균 밝기가 이보다 밝으면 트랙 아님 (기본 150, 0~255)
+ *   -T 모드   outer(기본) | inner | auto
  *   -l 파일   프레임마다 CSV 기록 (튜닝·재생 분석용)
  *   -v        프레임마다 화면 출력
  */
@@ -56,15 +62,26 @@ static const char *opt_log;
 static volatile sig_atomic_t quit;
 static void on_signal(int s) { quit = s; }
 
-/* ---------------- 차로폭 모델: 폭(y) = wa + wb*y (픽셀) ---------------- */
-static float wa, wb;
-static int   learned;
+/* ---------------- 차로 모드 ----------------
+ *   OUTER (바깥 차로, 기본): 왼쪽 경계 = 노란선, 오른쪽 경계 = 흰선(바깥)
+ *   INNER (안쪽 차로)      : 왼쪽 경계 = 흰선(안쪽), 오른쪽 경계 = 노란선
+ * 노란선은 두 차로 사이 중앙선이라 어느 쪽에서든 항상 보인다. 모드에 따라 "어느 쪽 경계인지"만 뒤집는다. */
+enum { LANE_OUTER = 0, LANE_INNER = 1 };
+static const char *lane_name[] = { "OUTER", "INNER" };
+static int lane = LANE_OUTER;      /* 지금 따라가는 차로 */
+
+/* ---------------- 차로폭 모델: 폭(y) = wa + wb*y (픽셀), 차로마다 따로 ---------------- */
+static float wa[2], wb[2];
+static int   learned[2];
 
 static float width_at(float y, int w)
 {
-    float d = wa + wb * y;
+    float d = wa[lane] + wb[lane] * y;
     return d < w * 0.12f ? w * 0.12f : d > w * 1.6f ? w * 1.6f : d;
 }
+
+/* 노란선 기준 반대쪽 경계까지의 방향: 바깥 차로면 흰선이 오른쪽(+), 안쪽 차로면 왼쪽(-) */
+static float side(void) { return lane == LANE_OUTER ? 1.0f : -1.0f; }
 
 static void learn_width(const lane_result_t *r, int w, int h)
 {
@@ -73,8 +90,8 @@ static void learn_width(const lane_result_t *r, int w, int h)
     for (int b = 0; b < LANE_BANDS; b++) {
         float yl = r->yellow_x[b], xr = r->white_x[b], y = r->band_y[b];
         if (!isfinite(yl) || !isfinite(xr)) continue;
-        float d = xr - yl;
-        if (d < w * 0.15f || d > w * 0.96f) continue;      /* 흰선이 노란선 오른쪽, 그럴듯한 폭만 */
+        float d = side() * (xr - yl);                       /* 지금 차로에서의 차로폭 (양수여야 정상) */
+        if (d < w * 0.15f || d > w * 0.96f) continue;      /* 흰선이 맞는 쪽에 있고 그럴듯한 폭만 */
         sy += y; sd += d; syy += (double)y * y; syd += (double)y * d; n++;
         if (y < ymin) ymin = y;
         if (y > ymax) ymax = y;
@@ -84,8 +101,38 @@ static void learn_width(const lane_result_t *r, int w, int h)
     if (fabs(den) < 1e-6) return;
     float b1 = (float)((n * syd - sy * sd) / den), a1 = (float)((sd - b1 * sy) / n);
     if (b1 <= 0) return;                                    /* 아래로 갈수록 넓어야 정상 */
-    if (!learned) { wa = a1; wb = b1; learned = 1; }
-    else          { wa = wa * 0.7f + a1 * 0.3f; wb = wb * 0.7f + b1 * 0.3f; }
+    if (!learned[lane]) { wa[lane] = a1; wb[lane] = b1; learned[lane] = 1; }
+    else { wa[lane] = wa[lane] * 0.7f + a1 * 0.3f; wb[lane] = wb[lane] * 0.7f + b1 * 0.3f; }
+}
+
+/* 차로 모드 바꾸기: 검출기의 탐색 방향과 경로 추적을 새로 시작.
+ * 새 차로의 폭을 아직 모르면 다른 차로의 폭으로 시작 (회피로 처음 넘어갈 때도 한쪽 선 추정이 되도록) */
+static void set_lane(lane_preview_t *det, int new_lane, double t_s, const char *why)
+{
+    if (new_lane == lane)
+        return;
+    lane = new_lane;
+    lane_preview_set_layout(det, lane == LANE_OUTER);
+    if (!learned[lane] && learned[!lane]) {
+        wa[lane] = wa[!lane]; wb[lane] = wb[!lane]; learned[lane] = 1;
+    }
+    fprintf(stderr, "[lane] %7.2fs 차로 모드 -> %s (%s)\n", t_s, lane_name[lane], why);
+}
+
+/* 자동 모드(시험용): 화면 아래쪽(차 가까이)에서 노란선이 왼쪽에 있으면 바깥, 오른쪽이면 안쪽 차로.
+ * 노란선이 보일 때만 판단. -1 = 판단 불가 */
+static int guess_lane(const lane_result_t *r, int w)
+{
+    float sum = 0;
+    int n = 0;
+    for (int b = 0; b < LANE_BANDS && b < 10; b++)            /* 아래쪽 10개 띠 */
+        if (isfinite(r->yellow_x[b])) { sum += r->yellow_x[b]; n++; }
+    if (n < 3)
+        return -1;
+    float x = sum / n;
+    if (x < w * 0.40f) return LANE_OUTER;
+    if (x > w * 0.60f) return LANE_INNER;
+    return -1;
 }
 
 /* 화면 아래쪽 40% 평균 밝기 (0~255). 검은 트랙 바닥이면 낮다 */
@@ -111,13 +158,15 @@ static int build_path(const lane_result_t *r, int w, float c[LANE_BANDS])
         for (int b = 0; b < LANE_BANDS; b++) c[b] = r->center_x[b];
         return r->estimated ? M_EST : M_PAIR;
     }
-    if (!learned)
+    if (!learned[lane])
         return M_NONE;                       /* 차로폭을 아직 모르면 한쪽 선으로 추정 불가 */
-    /* 한쪽 선 모드: 노란선 우선 (안쪽 경계라 곡선에서 잘 보임) */
+    /* 한쪽 선 모드: 노란선 우선 (중앙선이라 어느 차로에서든 보이고, 흰 무늬와 헷갈리지 않음)
+     *   바깥 차로: 중앙 = 노란선 + 폭/2 (오른쪽으로),  흰선 - 폭/2
+     *   안쪽 차로: 중앙 = 노란선 - 폭/2 (왼쪽으로),    흰선 + 폭/2 */
     int ny = 0, nw = 0;
     float cy[LANE_BANDS], cw[LANE_BANDS];
     for (int b = 0; b < LANE_BANDS; b++) {
-        float half = width_at(r->band_y[b], w) * 0.5f;
+        float half = side() * width_at(r->band_y[b], w) * 0.5f;
         cy[b] = cw[b] = NAN;
         if (isfinite(r->yellow_x[b])) { cy[b] = r->yellow_x[b] + half; ny++; }
         if (isfinite(r->white_x[b]))  { cw[b] = r->white_x[b]  - half; nw++; }
@@ -165,9 +214,14 @@ static int fit_path(const lane_result_t *r, const float c[LANE_BANDS], int h,
 
 int main(int argc, char *argv[])
 {
-    int opt;
-    while ((opt = getopt(argc, argv, "s:p:k:d:g:o:S:F:l:v")) != -1) {
+    int opt, opt_auto = 0;
+    while ((opt = getopt(argc, argv, "s:p:k:d:g:o:S:F:l:vT:")) != -1) {
         switch (opt) {
+        case 'T':
+            if (!strcmp(optarg, "inner")) lane = LANE_INNER;
+            else if (!strcmp(optarg, "auto")) opt_auto = 1;
+            else if (strcmp(optarg, "outer")) { fprintf(stderr, "-T outer|inner|auto\n"); return 1; }
+            break;
         case 's': opt_speed = atoi(optarg); break;
         case 'p': opt_kp = (float)atof(optarg); break;
         case 'k': opt_kh = (float)atof(optarg); break;
@@ -180,7 +234,7 @@ int main(int argc, char *argv[])
         case 'v': opt_verbose = 1; break;
         default:
             fprintf(stderr, "사용법: %s [-s 속도] [-p Kp] [-k Kh] [-d Kd] [-g Ks] [-o 중앙보정] "
-                            "[-S 한쪽선ms] [-F 바닥밝기] [-l 기록.csv] [-v]\n", argv[0]);
+                            "[-S 한쪽선ms] [-F 바닥밝기] [-T outer|inner|auto] [-l 기록.csv] [-v]\n", argv[0]);
             return 1;
         }
     }
@@ -204,6 +258,7 @@ int main(int argc, char *argv[])
     }
     int W = (int)ci.width, H = (int)ci.height;
     lane_preview_t *det = lane_preview_create(W, H);
+    lane_preview_set_layout(det, lane == LANE_OUTER);
     uint8_t *img = malloc(RB_CAM_MAX_BYTES), *mask = malloc((size_t)W * H * 3), *ovl = malloc((size_t)W * H * 3);
     if (!det || !img || !mask || !ovl) {
         fprintf(stderr, "[lane] 메모리 부족\n");
@@ -213,15 +268,16 @@ int main(int argc, char *argv[])
     if (opt_log && !log)
         fprintf(stderr, "[lane] 기록 파일 %s 열기 실패: %s\n", opt_log, strerror(errno));
     if (log) {
-        fprintf(log, "frame,t_ms,mode,valid,est,pairs,ypts,wpts,n,e,head,steer,speed,conf,proc_ms,floor");
+        fprintf(log, "frame,t_ms,mode,valid,est,pairs,ypts,wpts,n,e,head,steer,speed,conf,proc_ms,floor,lane");
         for (int b = 0; b < LANE_BANDS; b++) fprintf(log, ",y%d", b);
         for (int b = 0; b < LANE_BANDS; b++) fprintf(log, ",w%d", b);
         for (int b = 0; b < LANE_BANDS; b++) fprintf(log, ",c%d", b);
         fprintf(log, "\n");
     }
-    fprintf(stderr, "[lane] 시작: %dx%d, speed=%d Kp=%.2f Kh=%.2f Kd=%.2f Ks=%.2f, 한쪽선 %dms, 바닥밝기<=%d%s%s\n",
-            W, H, opt_speed, opt_kp, opt_kh, opt_kd, opt_ks, opt_single_ms, opt_floor_max,
-            log ? ", 기록 " : "", log ? opt_log : "");
+    fprintf(stderr, "[lane] 시작: %dx%d, 차로 %s%s, speed=%d Kp=%.2f Kh=%.2f Kd=%.2f Ks=%.2f, 한쪽선 %dms, 바닥밝기<=%d%s%s\n",
+            W, H, lane_name[lane], opt_auto ? " (자동 전환)" : "", opt_speed, opt_kp, opt_kh, opt_kd, opt_ks,
+            opt_single_ms, opt_floor_max, log ? ", 기록 " : "", log ? opt_log : "");
+    int vote_lane = -1, vote_n = 0, switch_grace = 0;
 
     uint32_t seq = 0, last_frame = UINT32_MAX;
     uint64_t t0 = 0, last_good_ns = 0, last_pair_ns = 0, prev_stamp = 0;
@@ -246,6 +302,25 @@ int main(int argc, char *argv[])
         lane_preview_process_at(det, img, W, H, m.upright ? 0 : 1, mask, ovl, &r, m.stamp_ns / 1e6);
         int fl = floor_luma(img, W, H, (int)m.stride);
         int on_floor = fl <= opt_floor_max;
+
+        /* 자동 차로 판단 (시험용 -T auto): 같은 판단이 8프레임(약 0.5초) 연속이면 전환 */
+        if (opt_auto && on_floor && r.bands_ok) {
+            int g = guess_lane(&r, W);
+            if (g >= 0 && g != lane) {
+                vote_n = (g == vote_lane) ? vote_n + 1 : 1;
+                vote_lane = g;
+                if (vote_n >= 8) {
+                    set_lane(det, g, (m.stamp_ns - t0) / 1e9, "자동: 노란선 위치");
+                    vote_n = 0;
+                    switch_grace = 10;
+                }
+            } else {
+                vote_n = 0;
+            }
+        }
+        if (switch_grace > 0)
+            switch_grace--;
+
         if (r.bands_ok && on_floor) learn_width(&r, W, H);
 
         float c[LANE_BANDS];
@@ -273,7 +348,7 @@ int main(int argc, char *argv[])
             float x_near = a + bb * H * LOOK_NEAR;
             float x_far  = a + bb * H * LOOK_FAR;
             /* 한쪽 선 모드에서 경로가 갑자기 튀면 (다른 선을 잘못 잡은 것) 버림 */
-            if ((mode == M_YELLOW || mode == M_WHITE) && last_good_ns &&
+            if ((mode == M_YELLOW || mode == M_WHITE) && last_good_ns && !switch_grace &&
                 fabsf(x_mid - prev_mid_x) > W * JUMP_MAX) {
                 mode = M_NONE;
             } else {
@@ -317,10 +392,19 @@ int main(int argc, char *argv[])
         q.error = e;
         q.confidence = conf;
         rb_reply_t rr;
+        memset(&rr, 0, sizeof(rr));
         rc = rb_client_send(&dec, &q, sizeof(q), &rr, sizeof(rr));
         if (rc && !last_err)
             fprintf(stderr, "[lane] decision 전송 실패: %s\n", strerror(rc));
         last_err = rc;
+        /* decision 의 차로 명령 (장애물 회피용, 응답의 reserved 칸). 0 = 명령 없음 -> 지금 차로 유지 */
+        if (!rc && !opt_auto && (rr.reserved == RB_LANE_CMD_OUTER || rr.reserved == RB_LANE_CMD_INNER)) {
+            int want = rr.reserved == RB_LANE_CMD_INNER ? LANE_INNER : LANE_OUTER;
+            if (want != lane) {
+                set_lane(det, want, (m.stamp_ns - t0) / 1e9, "decision 명령");
+                switch_grace = 10;
+            }
+        }
 
         float proc_ms = (rb_now_ns() - tp) / 1e6f;
         mode_count[mode]++;
@@ -334,9 +418,10 @@ int main(int argc, char *argv[])
             printf("[lane] #%u %-6s e=%+.2f head=%+.2f steer=%+.2f sp=%3d n=%d %.1fms\n",
                    m.frame_no, mode_name[mode], e, head, steer, q.speed, n, proc_ms);
         if (log) {
-            fprintf(log, "%u,%.1f,%s,%d,%d,%d,%d,%d,%d,%.4f,%.4f,%.4f,%d,%.3f,%.2f,%d", m.frame_no,
+            fprintf(log, "%u,%.1f,%s,%d,%d,%d,%d,%d,%d,%.4f,%.4f,%.4f,%d,%.3f,%.2f,%d,%s", m.frame_no,
                     (m.stamp_ns - t0) / 1e6, mode_name[mode], r.valid, r.estimated, r.observed_pairs,
-                    r.yellow_points, r.white_points, n, e, head, steer, q.speed, conf, proc_ms, fl);
+                    r.yellow_points, r.white_points, n, e, head, steer, q.speed, conf, proc_ms, fl,
+                    lane_name[lane]);
             const float *arr[3] = { r.yellow_x, r.white_x, c };
             for (int k = 0; k < 3; k++)
                 for (int b = 0; b < LANE_BANDS; b++) {

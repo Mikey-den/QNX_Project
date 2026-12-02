@@ -17,6 +17,8 @@ typedef struct {
 } lane_result_t;
 void lane_rgb_hsv(unsigned char r,unsigned char g,unsigned char b,unsigned char hsv[3]);
 lane_preview_t *lane_preview_create(int width,int height);
+/* 통합: 1 = 노란선이 왼쪽 (바깥 차로, 기본), 0 = 노란선이 오른쪽 (안쪽 차로) */
+void lane_preview_set_layout(lane_preview_t *p,int yellow_left);
 void lane_preview_destroy(lane_preview_t *p);
 /* Normalized upright-image TL,TR,BR,BL. Convex nondegenerate quadrilateral. */
 int lane_preview_roi_valid(const float corners[8]);
