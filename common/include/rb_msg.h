@@ -29,7 +29,7 @@
 #include <sys/neutrino.h>   /* _PULSE_CODE_MINAVAIL */
 #include <sys/iomsg.h>      /* _IO_MAX: 이보다 작은 type 은 QNX 시스템 메시지 */
 
-#define RB_PROTO_VERSION    1
+#define RB_PROTO_VERSION    2   /* v2 (2026-12-02): 주행 단계(START/FINISHED) + 정지선 카운트 추가 - 팀 합의 대기 */
 
 /* ---------------------------------------------------------------------------
  * 채널 이름 (/dev/name/local/<이름>)
@@ -129,6 +129,8 @@ enum rb_decision_state {
     RB_STATE_STOP_OBSTACLE,   /* 장애물로 정지 (해제되면 자동 재출발) */
     RB_STATE_STOP_NO_LANE,    /* 차선 요청 없음/만료/인식 실패 */
     RB_STATE_STOP_NO_OBSTACLE_DATA, /* 장애물 미션 응답 없음 -> 안전 정지 */
+    RB_STATE_START,           /* v2: 출발 구간 - 주행하지만 출발 정지선은 세지 않음 */
+    RB_STATE_FINISHED,        /* v2: 정해진 수의 정지선을 지나 도착 -> 정지 (rbctl start 로 새 주행) */
 };
 
 typedef struct {
@@ -142,6 +144,12 @@ typedef struct {
     float    cmd_steer;
     float    obstacle_cm;
     uint32_t lane_count, obstacle_count, drive_tx, drive_err;
+    /* v2: 주행 단계 */
+    int32_t  run_ms;           /* rbctl start 이후 경과 시간, IDLE 이면 0 */
+    int16_t  stopline_count;   /* 출발 이후 지난 정지선 수 */
+    int16_t  stopline_target;  /* 이 수에 도달하면 도착 (0 = 도착 판단 안 함) */
+    int16_t  on_line;          /* 지금 라인센서가 정지선 위에 있음 */
+    int16_t  reserved2;
 } rb_decision_status_t;
 
 /* ---------------------------------------------------------------------------

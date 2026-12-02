@@ -6,7 +6,8 @@
  *   hdr.stamp_ns = 초음파 측정 시각 (라인센서는 그보다 항상 최신)
  *
  * 옵션
- *   -f   가짜 데이터 (초음파가 10초 주기로 100->10->100cm, 하드웨어 안 씀)
+ *   -f   가짜 데이터 (하드웨어 안 씀): 초음파가 10초 주기로 100->10->100cm,
+ *        라인센서는 10초마다 정지선(0.15초) + 0.6초 뒤 횡단보도 줄무늬(0.1초)
  *   -i   IR 장애물 센서(GPIO 9/10) 사용. 부팅 때 SPI 로 잡힌 핀을 입력으로 바꾼다
  *
  * 스레드
@@ -81,8 +82,11 @@ static void *line_main(void *arg)
     for (;;) {
         int8_t line[4], ir[2];
         int ok = 1, irok = 1;
+        /* 가짜 모드: 10초마다 5.00~5.15초에 정지선, 5.60~5.70초에 횡단보도 줄무늬 (4개 모두 밝음=0) */
+        double ph = fake ? fmod(rb_now_ns() / 1e9, 10.0) : 0;
+        int fake_bright = (ph >= 5.0 && ph < 5.15) || (ph >= 5.6 && ph < 5.7);
         for (int i = 0; i < 4; i++) {
-            int v = fake ? 1 : gpio_hw_line_raw(i);
+            int v = fake ? !fake_bright : gpio_hw_line_raw(i);
             line[i] = (int8_t)(v < 0 ? -1 : v);       /* 1 = 검은색(반사 없음) */
             if (v < 0) ok = 0;
         }

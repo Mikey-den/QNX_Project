@@ -15,8 +15,9 @@
 
 static const char *st_name(int s)
 {
-    static const char *n[] = { "IDLE", "RUN", "STOP_OBSTACLE", "STOP_NO_LANE", "STOP_NO_OBSTACLE_DATA" };
-    return s >= 0 && s < 5 ? n[s] : "?";
+    static const char *n[] = { "IDLE", "RUN", "STOP_OBSTACLE", "STOP_NO_LANE", "STOP_NO_OBSTACLE_DATA",
+                               "START", "FINISHED" };
+    return s >= 0 && s < 7 ? n[s] : "?";
 }
 
 static int run_ctrl(int on)
@@ -40,15 +41,18 @@ static void print_status(rb_client_t *dec, rb_client_t *ctl)
     rb_control_status_t cs;
 
     rb_hdr_init(&q, RB_MSG_DECISION_STATUS, 0);
-    if (rb_client_send(dec, &q, sizeof(q), &ds, sizeof(ds)) == 0)
+    if (rb_client_send(dec, &q, sizeof(q), &ds, sizeof(ds)) == 0) {
+        printf("주행    : %6.1fs  정지선 %d/%d%s\n", ds.run_ms / 1000.0,
+               ds.stopline_count, ds.stopline_target, ds.on_line ? "  (지금 정지선 위)" : "");
         printf("decision: %-22s cmd sp=%3d st=%+.2f | lane age=%4dms valid=%d (n=%u) | "
                "obs age=%4dms stop=%d %.0fcm (n=%u) | tx=%u err=%u\n",
                st_name(ds.state), ds.cmd_speed, ds.cmd_steer,
                ds.lane_age_ms, ds.lane_valid, ds.lane_count,
                ds.obstacle_age_ms, ds.obstacle_stop, ds.obstacle_cm, ds.obstacle_count,
                ds.drive_tx, ds.drive_err);
-    else
+    } else {
         printf("decision: (응답 없음)\n");
+    }
 
     rb_hdr_init(&q, RB_MSG_CONTROL_STATUS, 0);
     if (rb_client_send(ctl, &q, sizeof(q), &cs, sizeof(cs)) == 0)
