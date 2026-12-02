@@ -8,7 +8,8 @@
  *   rbctl sensor             센서값 1회
  *   rbctl drive L R [초]     control 에 RAW 명령을 직접 보냄 (decision 을 끄고 쓸 것!)
  *                            -255~255, 기본 1초. 끝나면 정지 명령.
- *   rbctl servo ID 각도      서보 (ID 1|2, 0~180)
+ *   rbctl servo ID 각도      서보 (ID 1 = 상하, 2 = 좌우, 0~180)
+ *   rbctl snap 파일.ppm      최신 카메라 프레임을 그림 파일로 저장 (트랙 영상 수집용)
  */
 #include "rb_ipc.h"
 
@@ -61,7 +62,7 @@ static void print_status(rb_client_t *dec, rb_client_t *ctl)
 int main(int argc, char *argv[])
 {
     if (argc < 2) {
-        fprintf(stderr, "사용법: rbctl start|stop|status|watch|sensor|drive L R [초]|servo ID 각도\n");
+        fprintf(stderr, "사용법: rbctl start|stop|status|watch|sensor|drive L R [초]|servo ID 각도|snap 파일.ppm\n");
         return 1;
     }
     const char *cmd = argv[1];
@@ -118,6 +119,24 @@ int main(int argc, char *argv[])
         int rc = rb_client_send(&ctl, &m, sizeof(m), &r, sizeof(r));
         if (rc || r.status) { fprintf(stderr, "servo 실패: %s\n", strerror(rc ? rc : r.status)); return 1; }
         printf("servo %d -> %d\n", m.servo_id, m.angle);
+        return 0;
+    }
+    if (!strcmp(cmd, "snap") && argc >= 3) {
+        /* 공유 메모리의 최신 카메라 프레임을 PPM 그림 파일로 저장 (camera_service 실행 중이어야 함) */
+        const rb_cam_shm_t *shm = rb_cam_shm_open();
+        if (!shm) { fprintf(stderr, "카메라 공유메모리 없음 (camera_service 실행 중?)\n"); return 1; }
+        static uint8_t img[RB_CAM_MAX_BYTES];
+        rb_cam_meta_t m;
+        int rc = rb_cam_read(shm, img, sizeof(img), &m);
+        if (rc) { fprintf(stderr, "프레임 읽기 실패: %s\n", strerror(rc)); return 1; }
+        FILE *f = fopen(argv[2], "wb");
+        if (!f) { perror(argv[2]); return 1; }
+        fprintf(f, "P6\n%u %u\n255\n", m.width, m.height);
+        for (uint32_t y = 0; y < m.height; y++)
+            fwrite(img + (size_t)y * m.stride, 1, (size_t)m.width * 3, f);
+        fclose(f);
+        printf("저장: %s (%ux%u, 프레임 #%u, %dms 전, upright=%u)\n", argv[2], m.width, m.height,
+               m.frame_no, rb_age_ms(m.stamp_ns), m.upright);
         return 0;
     }
     fprintf(stderr, "알 수 없는 명령: %s\n", cmd);

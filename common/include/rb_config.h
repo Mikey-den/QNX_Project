@@ -34,4 +34,19 @@
 /* 펄스 우선순위 (펄스를 받는 스레드가 이 우선순위로 깨어남) */
 #define RB_PULSE_PRIO_FRAME        RB_PRIO_LANE
 
+/* ---------------------------------------------------------------------------
+ * 하드웨어 공통 설정 (메시지 규격이 아니므로 바꿔도 RB_PROTO_VERSION 은 그대로)
+ * ------------------------------------------------------------------------- */
+/* 카메라 서보: 2026-12-02 실물 확인. ID 1 = 상하(tilt), ID 2 = 좌우(pan) */
+#define RB_SERVO_TILT_ID           1
+#define RB_SERVO_PAN_ID            2
+/* 차선 녹화·튜닝에 쓴 각도. control_service 가 시작할 때 이 각도로 맞춘다 */
+#define RB_CAMERA_TILT_DEG         130
+#define RB_CAMERA_PAN_DEG          82
+
+/* 카메라 출력 (camera_service -> 공유메모리). lane_mission 처리 크기와 같게 */
+#define RB_CAM_OUT_W               640
+#define RB_CAM_OUT_H               360
+#define RB_CAMERA_UNIT             3      /* /dev/sensor/camera3 = CAM/DISP0 의 IMX708 */
+
 #endif /* RB_CONFIG_H */

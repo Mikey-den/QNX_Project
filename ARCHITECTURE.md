@@ -67,12 +67,13 @@ sensor_service ──(RB_MSG_SENSOR_GET 응답)──▶ obstacle_mission ──
 - **B (`obstacle_mission/main.c`):** `judge()`를 개선합니다.
   - 지금 들어 있는 것: 20cm 미만이면 정지, 30cm를 넘는 상태가 0.5초 유지되면 해제, 센서 3회 연속 실패면 정지.
   - 실행 옵션: `-s 정지cm -r 해제cm -v`
-- **C:** 1단계에서 `sensor_service`, `camera_service`, `control_service`의 가짜 부분(`TODO(1단계, C)`)을 `dashboard/`의 실제 하드웨어 코드로 바꿉니다.
+- **C:** 서비스 3개는 실제 하드웨어로 동작합니다(2026-12-02). 하드웨어 없이 시험할 때는 아래 옵션을 씁니다.
 
-**0단계에서는 하드웨어 없이 전부 돌아갑니다.**
-- `sensor_service`는 가짜 거리를 냅니다(10~100cm를 10초 주기로 왕복).
-- `camera_service`는 좌우로 움직이는 검은 선 가짜 영상을 냅니다.
-- `control_service`는 모터 대신 로그만 찍습니다.
+| 서비스 | 하드웨어 없이 시험 | 그 외 옵션 |
+|---|---|---|
+| `camera_service` | `-f` 가짜 영상 | `-u N` 카메라 유닛(기본 3), `-R` 180° 회전 끔, `-F fps` 최대 fps |
+| `sensor_service` | `-f` 가짜 거리(10~100cm 왕복) | `-i` IR 센서 사용 |
+| `control_service` | `-n` dry-run (I2C 안 씀) | `-m 최소PWM`, `-t L,R` 쏠림 보정, `-c 상하,좌우` 카메라 각도, `-C` 서보 안 건드림 |
 
 ## 빌드
 
@@ -93,7 +94,10 @@ cd ~/rb
 ./rbctl_g start      # 주행 시작
 ./rbctl_g watch      # 0.2초마다 상태
 ./rbctl_g stop       # IDLE
+./rbctl_g sensor     # 센서값 1회
+./rbctl_g snap /tmp/a.ppm   # 카메라 프레임 저장
 ```
+**⚠️ 실제 하드웨어 모드에서 `rbctl start`를 하면 바퀴가 돕니다.** 처음에는 바퀴를 띄우고 `lane_mission -s 0`(속도 0)으로 시작하세요.
 끝낼 때: `slay -f lane_mission_g obstacle_mission_g decision_service_g camera_service_g sensor_service_g control_service_g`
 
 **control만 단독 시험:** decision을 끄고 `./rbctl_g drive 100 100 1` (1초 동안 전진 명령)
