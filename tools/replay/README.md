@@ -28,7 +28,11 @@ CSV(`/tmp/lane.csv`)를 PC로 복사한 뒤:
 ```bash
 python tools/replay/summarize.py lane.csv                       # 구간별 모드 비율, 처리시간, 1초별 조향
 python tools/replay/overlay.py lane.csv 녹화.mp4 out.jpg 3 7.5 17 28.5   # 지정한 초의 장면에 인식 결과 그리기
+python tools/replay/overlay_video.py lane.csv 녹화.mp4 결과.mp4 [시작초 끝초]   # 모든 프레임에 그린 결과 영상
 ```
+
+- 결과 영상 위쪽 막대: 모드(색) · 시간 · 조향 · 속도. 모드 색은 PAIR 초록 / EST 연두 / YELLOW 노랑 / WHITE 흰색 / HOLD 주황 / NONE 빨강(정지)
+- 결과 영상·CSV 는 `replay_results/` 에 두면 git 에 올라가지 않음 (영상이 커서 .gitignore 처리)
 
 - 녹화 MP4: `lane_mission/preview/validation/recordings/20261202/` (프레임 번호가 nv12seq 와 1:1)
 - 그림: 노란 점 = 노란선, 흰 원 = 흰선, 초록 = 목표 경로, 하늘색 화살표 = 조향 방향
