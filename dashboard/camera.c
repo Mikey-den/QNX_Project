@@ -26,6 +26,7 @@
 #include <unistd.h>
 
 #include "robot.h"
+#include "rb_ipc.h"     /* 모니터 모드: camera_service 공유메모리 (../common/include) */
 
 /* ---- 설정 ------------------------------------------------------------------- */
 /* 카메라 유닛 = /etc/config/sensor/sensor_rpi5.conf 의 SENSOR_UNIT_n = /dev/sensor/cameraN
@@ -62,6 +63,11 @@ int camera_init(int enable, int unit)
     st.unit = unit > 0 ? unit : CAM_DEFAULT_UNIT;
     snprintf(st.err, sizeof(st.err), "NO_CAMERA 빌드 (camera 헤더 없음)");
     return 0;
+}
+
+int camera_init_shm(void)
+{
+    return camera_init(0, 0);
 }
 
 #else  /* ------------------------------------------------------------------- */
@@ -308,6 +314,54 @@ static int camera_try_start(camera_handle_t *out)
     return 0;
 }
 
+/* ---- 모니터 모드: camera_service 의 공유메모리(/rb_camera_frame)에서 영상 읽기 ---- */
+static int from_shm;
+
+static void *shm_main(void *arg)
+{
+    (void)arg;
+    const rb_cam_shm_t *s = NULL;
+    static uint8_t img[RB_CAM_MAX_BYTES];
+    static unsigned char tmp[CAM_OUT_W * CAM_MAX_H * 3];
+    uint32_t last_no = UINT32_MAX;
+    while (!quit) {
+        if (!s && !(s = rb_cam_shm_open())) {
+            pthread_mutex_lock(&lock);
+            snprintf(st.err, sizeof(st.err), "camera_service 꺼짐 (자율주행을 켜면 영상이 나옴)");
+            st.opened = 0;
+            pthread_mutex_unlock(&lock);
+            usleep(500000);
+            continue;
+        }
+        rb_cam_meta_t m;
+        if (rb_cam_read(s, img, sizeof(img), &m) == 0 && m.frame_no != last_no && m.width && m.height) {
+            last_no = m.frame_no;
+            int w = CAM_OUT_W, h = (int)(m.height * CAM_OUT_W / m.width);
+            if (h > CAM_MAX_H) h = CAM_MAX_H;
+            for (int y = 0; y < h; y++) {           /* 최근접 축소 (이미 바로 선 영상) */
+                const uint8_t *row = img + (size_t)(y * (int)m.height / h) * m.stride;
+                for (int x = 0; x < w; x++)
+                    memcpy(tmp + ((size_t)y * w + x) * 3, row + (size_t)(x * (int)m.width / w) * 3, 3);
+            }
+            double t = now_ms();
+            pthread_mutex_lock(&lock);
+            memcpy(frame + HDR_SIZE, tmp, (size_t)w * h * 3);
+            frame_w = w; frame_h = h; frame_new = 1;
+            if (last_frame_ms > 0) {
+                double f = 1000.0 / (t - last_frame_ms);
+                fps_ema = fps_ema <= 0 ? f : fps_ema * 0.8 + f * 0.2;
+            }
+            last_frame_ms = t;
+            st.opened = 1; st.src_w = (int)m.width; st.src_h = (int)m.height; st.src_type = 0;
+            st.err[0] = 0;
+            pthread_cond_signal(&cond);
+            pthread_mutex_unlock(&lock);
+        }
+        usleep(1000000 / CAM_FPS);
+    }
+    return NULL;
+}
+
 static void *camera_main(void *arg)
 {
     (void)arg;
@@ -320,7 +374,7 @@ static void *camera_main(void *arg)
     pthread_mutex_unlock(&lock);
 
     while (!quit) {
-        if (h == CAMERA_HANDLE_INVALID) {
+        if (!from_shm && h == CAMERA_HANDLE_INVALID) {
             if (now_ms() >= next_try && camera_try_start(&h) != 0) {
                 h = CAMERA_HANDLE_INVALID;
                 next_try = now_ms() + CAM_RETRY_MS;
@@ -348,7 +402,7 @@ static void *camera_main(void *arg)
         int stale = last_frame_ms > 0 && now_ms() - last_frame_ms > 2000 && st.opened;
         pthread_mutex_unlock(&lock);
 
-        if (stale && now_ms() - last_frame_ms > 5000) {
+        if (!from_shm && stale && now_ms() - last_frame_ms > 5000) {
             fprintf(stderr, "[camera] 5초간 프레임 없음 - 다시 시작\n");
             camera_stop_viewfinder(h);
             camera_close(h);
@@ -414,6 +468,19 @@ int camera_init(int enable, int unit)
         return 0;
     }
     snprintf(st.err, sizeof(st.err), "시작 중");
+    return start_thread(&cam_thread, PRIO_CAMERA, camera_main, NULL, "camera");
+}
+
+/* 모니터 모드: 카메라를 직접 열지 않고 camera_service 의 공유메모리에서 읽는다 */
+int camera_init_shm(void)
+{
+    memset(&st, 0, sizeof(st));
+    cond_init_mono(&cond);
+    from_shm = 1;
+    st.unit = 0;
+    snprintf(st.err, sizeof(st.err), "공유메모리 대기 중");
+    pthread_t t;
+    start_thread(&t, PRIO_CAMERA, shm_main, NULL, "camera-shm");
     return start_thread(&cam_thread, PRIO_CAMERA, camera_main, NULL, "camera");
 }
 

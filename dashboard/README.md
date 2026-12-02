@@ -63,6 +63,7 @@ chmod +x raspbot_dash
 ./raspbot_dash -n         # dry-run: I2C를 쓰지 않음 (화면/명령 경로만 확인)
 ./raspbot_dash -c         # 카메라 끔
 ./raspbot_dash -u 1       # 카메라 유닛 선택 (1 = 컬러바 시뮬레이터, 기본 3 = CAM/DISP0)
+./raspbot_dash -M         # 모니터 모드: 하드웨어를 직접 안 쓰고 자율주행 프로세스 상태 보기 + 켜기/출발/정지/끄기 버튼
 ./raspbot_dash -p 8081 -w /path/dashboard.html
 ```
 실행한 뒤 노트북 브라우저에서 **http://192.168.137.2:8080/** 을 엽니다. `Ctrl+C`로 끄면 정지 명령을 보낸 다음 종료합니다.

@@ -8,7 +8,7 @@
 CC      = gcc
 CAMERA ?= 1
 CFLAGS ?= -O2 -g
-CFLAGS += -Wall -Wextra -std=gnu11 -D_QNX_SOURCE -I./include
+CFLAGS += -Wall -Wextra -std=gnu11 -D_QNX_SOURCE -I./include -I../common/include
 LDLIBS  = -lsocket
 
 ifeq ($(CAMERA),1)
@@ -17,7 +17,7 @@ else
 CFLAGS += -DNO_CAMERA
 endif
 
-SRCS = main.c motor.c sensors.c camera.c web.c
+SRCS = main.c motor.c sensors.c camera.c web.c monitor.c
 BIN  = raspbot_dash
 
 $(BIN): $(SRCS) robot.h

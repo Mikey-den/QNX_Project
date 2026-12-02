@@ -246,13 +246,18 @@ static void *power_main(void *arg)
 }
 
 /* ---- 공개 API --------------------------------------------------------------- */
-int sensors_init(void)
+int sensors_init(int use_gpio)
 {
     cps = SYSPAGE_ENTRY(qtime)->cycles_per_sec;
     memset(&st, 0, sizeof(st));
     st.ultrasonic_cm = -1;
     st.ext5v = st.core_v = -1;
     st.temp_c = -1000;
+
+    if (!use_gpio) {       /* 모니터 모드: GPIO 는 sensor_service 가 쓰므로 전원 정보만 */
+        start_thread(&power_thread, PRIO_POWER, power_main, NULL, "power");
+        return 0;
+    }
 
     fd_trig = gpio_open(PIN_US_TRIG, "out");
     fd_echo = gpio_open(PIN_US_ECHO, "in");

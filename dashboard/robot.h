@@ -77,7 +77,7 @@ typedef struct {
     double temp_c;           /* measure_temp */
 } sensor_status_t;
 
-int  sensors_init(void);
+int  sensors_init(int use_gpio);          /* use_gpio=0: 전원 정보(vcgencmd)만 (모니터 모드) */
 void buzzer_set(int on);
 void sensors_get_status(sensor_status_t *out);
 void sensors_shutdown(void);
@@ -97,8 +97,34 @@ typedef struct {
 } camera_status_t;
 
 int  camera_init(int enable, int unit);   /* unit <= 0 이면 기본값 */
+int  camera_init_shm(void);               /* 모니터 모드: camera_service 공유메모리에서 읽기 */
 void camera_get_status(camera_status_t *out);
 void camera_shutdown(void);
+
+/* ---------------------------------------------------------------------------
+ * monitor.c  (모니터 모드 -M: 자율주행 프로세스 상태 보기 + 켜기/출발/정지/끄기)
+ * ------------------------------------------------------------------------- */
+typedef struct {
+    int    active;                       /* 모니터 모드로 실행 중 */
+    int    busy;                         /* 켜기/끄기 스크립트 실행 중 */
+    int    stack;                        /* 자율주행 프로세스가 하나라도 떠 있음 */
+    int    dec_ok, ctl_ok, sen_ok;       /* 이번 조회 응답 받음 */
+    char   state[24];                    /* decision 상태 이름 */
+    double run_s;
+    int    stoplines, stopline_target, on_line;
+    int    cmd_speed;
+    float  cmd_steer;
+    int    lane_valid, lane_age_ms, obs_stop, obs_age_ms;
+    float  obs_cm;
+    int    left, right, ctl_timeout, i2c_ok;
+    float  us_cm;
+    int    line[4];
+    char   msg[128];                     /* 마지막 버튼 동작 결과 */
+} monitor_view_t;
+
+int  monitor_init(const char *rb_dir);   /* NULL 이면 $HOME/rb */
+void monitor_get(monitor_view_t *out);
+void monitor_command(const char *cmd, int speed, int lines, int obs);
 
 /* ---------------------------------------------------------------------------
  * web.c

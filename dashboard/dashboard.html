@@ -96,6 +96,17 @@ kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width
 .kv dt { color: var(--dim); } .kv dd { margin: 0; font-family: var(--mono); text-align: right; }
 .flags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .err-line { font: 12px var(--mono); color: var(--warn); margin-top: 6px; word-break: break-all; min-height: 1em; }
+/* 자율주행 카드 (모니터 모드) */
+.astate { display: flex; align-items: baseline; gap: 12px; }
+#aState { font: 700 26px var(--mono); }
+#aRun { color: var(--dim); font: 14px var(--mono); }
+.aset { display: flex; flex-wrap: wrap; gap: 10px 16px; margin: 12px 0 8px; font-size: 13px; color: var(--dim); align-items: center; }
+.aset input[type=number] { width: 64px; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font: 13px var(--mono); }
+.abtns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.abtns .btn { padding: 12px 8px; font-size: 14px; font-weight: 600; }
+.abtns .btn:disabled { opacity: .4; cursor: not-allowed; }
+.abtns .go { background: #1e5631; border-color: var(--ok); }
+.abtns .halt { background: var(--bad); border-color: #ff8a8a; color: #fff; }
 </style>
 </head>
 <body>
@@ -126,9 +137,9 @@ kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width
       </div>
     </section>
 
-    <section class="card">
+    <section class="card" id="manualCard">
       <h2>조작 <span class="r hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 주행 · <kbd>Space</kbd> 비상정지 · <kbd>B</kbd> 부저</span></h2>
-      <div class="ctl">
+      <div class="ctl" id="manualCtl">
         <div class="pad" id="pad">
           <span></span><button data-k="w">▲<small>W</small></button><span></span>
           <button data-k="a">◀<small>A</small></button><button class="stopc" id="padStop">정지</button><button data-k="d">▶<small>D</small></button>
@@ -137,8 +148,8 @@ kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width
         <div class="sliders">
           <div class="sl"><label for="spd">속도</label><input type="range" id="spd" min="0" max="255" value="120"><output id="spdV">120</output></div>
           <div class="sl"><label for="turn">회전비</label><input type="range" id="turn" min="0" max="100" value="35"><output id="turnV">35%</output></div>
-          <div class="sl"><label for="pan">팬 (1)</label><input type="range" id="pan" min="0" max="180" value="90"><output id="panV">90°</output></div>
-          <div class="sl"><label for="tilt">틸트 (2)</label><input type="range" id="tilt" min="0" max="180" value="90"><output id="tiltV">90°</output></div>
+          <div class="sl"><label for="pan">상하 (1)</label><input type="range" id="pan" min="0" max="180" value="90"><output id="panV">90°</output></div>
+          <div class="sl"><label for="tilt">좌우 (2)</label><input type="range" id="tilt" min="0" max="180" value="90"><output id="tiltV">90°</output></div>
           <div class="row">
             <button class="btn" id="center">카메라 정면 (90°)</button>
             <button class="btn" id="buzz">부저 (누르는 동안)</button>
@@ -153,6 +164,33 @@ kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width
   </div>
 
   <div class="col">
+    <section class="card" id="autoCard">
+      <h2>자율주행 <span class="r hint" id="aHint"></span></h2>
+      <div id="autoOff" class="hint">모니터 모드에서만 쓸 수 있습니다. 파이에서 <code>./raspbot_dash -M</code> 으로 켜세요.<br>
+        (지금은 수동 조작 모드 — 자율주행 프로세스와 동시에 쓰면 모터가 충돌합니다)</div>
+      <div id="autoOn" hidden>
+        <div class="astate"><span id="aState">꺼짐</span><span id="aRun"></span></div>
+        <dl class="kv" style="margin-top:8px">
+          <dt>정지선</dt><dd id="aLinesV">--</dd>
+          <dt>명령 속도 / 조향</dt><dd id="aCmd">--</dd>
+          <dt>차선 / 장애물</dt><dd id="aSense">--</dd>
+        </dl>
+        <div class="aset">
+          <label>속도 <input type="number" id="aSpeed" min="0" max="255" value="70"></label>
+          <label>정지선 수 <input type="number" id="aLines" min="0" max="20" value="2"></label>
+          <label><input type="checkbox" id="aObs" checked> 장애물 판단</label>
+        </div>
+        <div class="abtns">
+          <button class="btn" id="aStack">① 자율주행 켜기</button>
+          <button class="btn go" id="aStart">② 출발</button>
+          <button class="btn halt" id="aStop">정지 (Space)</button>
+          <button class="btn" id="aKill">자율주행 끄기</button>
+        </div>
+        <div class="err-line" id="aMsg"></div>
+        <div class="hint" style="margin-top:6px">켜기 = run_track.sh (설정은 켤 때 적용) · 출발/정지 = rbctl start/stop · 브라우저를 닫아도 차는 계속 달립니다.</div>
+      </div>
+    </section>
+
     <section class="card">
       <h2>초음파 거리 <span class="r hint" id="usNote"></span></h2>
       <div class="big" id="usVal">--<small>cm</small></div>
@@ -235,8 +273,48 @@ function wheel(prefix, dir, spd, cdir, cspd) {
   $(prefix + "D").textContent = spd ? (dir ? "전진" : "후진") : "정지";
 }
 
+/* ---------------- 자율주행 카드 (모니터 모드) ---------------- */
+let monitorMode = false;
+const STATE_COLOR = { RUN: "var(--ok)", START: "var(--ok)", IDLE: "var(--dim)", FINISHED: "var(--accent)",
+                      STOP_OBSTACLE: "var(--warn)", STOP_NO_LANE: "var(--warn)", STOP_NO_OBSTACLE_DATA: "var(--bad)" };
+const STATE_KO = { RUN: "주행", START: "출발", IDLE: "대기", FINISHED: "도착", STOP_OBSTACLE: "장애물 정지",
+                   STOP_NO_LANE: "차선 없음 정지", STOP_NO_OBSTACLE_DATA: "장애물 정보 없음 정지" };
+function updateAuto(s) {
+  const mon = s.mode === "monitor";
+  if (mon !== monitorMode) {
+    monitorMode = mon;
+    $("autoOn").hidden = !mon;
+    $("autoOff").hidden = mon;
+    $("manualCtl").style.display = mon ? "none" : "";       // 수동 조작은 모니터 모드에서 숨김
+    $("estop").textContent = mon ? "자율주행 정지 (Space)" : "비상정지 (Space)";
+  }
+  if (!mon) return;
+  const a = s.auto;
+  const st = a.dec_ok ? a.state : a.stack ? "응답 없음" : "꺼짐";
+  $("aState").textContent = STATE_KO[st] ? `${STATE_KO[st]} (${st})` : st;
+  $("aState").style.color = STATE_COLOR[st] || "var(--dim)";
+  $("aRun").textContent = a.dec_ok && a.run_s > 0 ? `${a.run_s.toFixed(1)}초` : "";
+  $("aLinesV").textContent = a.dec_ok ? `${a.stoplines} / ${a.target || "∞"}${a.on_line ? "  (지금 정지선 위)" : ""}` : "--";
+  $("aCmd").textContent = a.dec_ok ? `${a.speed} / ${a.steer >= 0 ? "+" : ""}${a.steer.toFixed(2)}` : "--";
+  $("aSense").textContent = a.dec_ok
+    ? `${a.lane_valid ? "인식" : "없음"} (${a.lane_age_ms}ms) / ${a.obs_stop ? "정지 요청" : "없음"} ${a.obs_cm >= 0 ? a.obs_cm + "cm" : ""}` : "--";
+  $("aHint").textContent = a.busy ? "처리 중..." : a.stack ? "자율주행 켜짐" : "자율주행 꺼짐";
+  $("aMsg").textContent = a.msg || "";
+  $("aStack").disabled = a.busy || a.stack;
+  $("aStart").disabled = a.busy || !a.dec_ok;
+  $("aStop").disabled = !a.dec_ok;
+  $("aKill").disabled = a.busy || !a.stack;
+}
+function autoStop() { send({ cmd: "auto_stop" }); }
+$("aStack").addEventListener("click", () => send({ cmd: "stack_start", speed: +$("aSpeed").value,
+                                                     lines: +$("aLines").value, obs: $("aObs").checked }));
+$("aStart").addEventListener("click", () => send({ cmd: "auto_start" }));
+$("aStop").addEventListener("click", autoStop);
+$("aKill").addEventListener("click", () => { if (confirm("자율주행 프로세스를 모두 끌까요?")) send({ cmd: "stack_stop" }); });
+
 function onStatus(s) {
   lastMsg = performance.now();
+  updateAuto(s);
 
   // 초음파
   const us = s.ultrasonic_cm;
@@ -382,6 +460,7 @@ function release(k) { if (held.delete(k)) tick(); }
 function allStop()  { held.clear(); send({ cmd: "stop" }); wasMoving = false; tick(); }
 
 function setEstop(on) {
+  if (monitorMode) { autoStop(); return; }   // 모니터 모드: 자율주행 정지 (래치 없음)
   estop = on;
   allStop();
   const b = $("estop");
@@ -395,7 +474,11 @@ const KEYMAP = { w: "w", a: "a", s: "s", d: "d", arrowup: "w", arrowleft: "a", a
 window.addEventListener("keydown", (e) => {
   const key = e.key.toLowerCase();
   const onSlider = e.target && e.target.type === "range";
-  if (e.code === "Space") { e.preventDefault(); if (!e.repeat) setEstop(true); return; }
+  if (e.code === "Space") {
+    const t = e.target && e.target.tagName;
+    if (t === "INPUT" && e.target.type !== "range" && e.target.type !== "checkbox") return;   // 숫자 입력 중에는 무시
+    e.preventDefault(); if (!e.repeat) setEstop(true); return;
+  }
   if (key === "b") { if (!e.repeat) buzzer(true); return; }
   if (KEYMAP[key] && !(onSlider && key.startsWith("arrow"))) { e.preventDefault(); press(KEYMAP[key]); }
 });

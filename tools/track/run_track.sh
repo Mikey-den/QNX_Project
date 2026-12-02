@@ -23,9 +23,11 @@ SPEED=${SPEED:-70}; KP=${KP:-1.0}; KH=${KH:-0.6}; KD=${KD:-0.05}; KS=${KS:-0.5}
 LINES=${LINES:-2}; MINRUN=${MINRUN:-20}; OBS=${OBS:-1}; STOPCM=${STOPCM:-25}; RELCM=${RELCM:-35}
 MINPWM=${MINPWM:-0}; TRIM=${TRIM:-1.0,1.0}; FLOOR=${FLOOR:-150}; LANE=${LANE:-outer}
 
-# 대시보드(내 것 / A 의 dashboard-vision) 와 동시에 돌리면 모터·GPIO 가 충돌함
-if pidin -F "%N" | grep -q raspbot_dash; then
-    echo "!! 대시보드(raspbot_dash)가 실행 중입니다. 먼저 끄세요:  slay -f raspbot_dash"
+# 수동 조작 대시보드(내 것 / A 의 dashboard-vision)와 동시에 돌리면 모터·GPIO 가 충돌함.
+# 모니터 모드 대시보드(raspbot_dash -M)는 하드웨어를 안 쓰므로 함께 실행해도 됨.
+if pidin -F "%N %A" | awk '$1 == "raspbot_dash" && !/ -M/ { found = 1 } END { exit !found }'; then
+    echo "!! 수동 조작 대시보드(raspbot_dash)가 실행 중입니다. 먼저 끄세요:  slay -f raspbot_dash"
+    echo "   (모니터 모드로 켜면 같이 쓸 수 있음:  cd ~/dashboard && ./raspbot_dash -M)"
     exit 1
 fi
 if pidin -F "%N" | grep -q "_service_g\|_mission_g"; then
