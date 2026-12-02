@@ -44,7 +44,8 @@ scp ./myprog qnxuser@192.168.137.2:/tmp/
 ssh qnxuser@192.168.137.2 "chmod +x /tmp/myprog && /tmp/myprog"
 ```
 - Momentics에서는 Target Navigator → New QNX Target → `192.168.137.2`. 실행 위치 기본값은 타깃의 `/tmp`.
-- 재부팅: `sudo shutdown -b`
+- 재부팅: `sudo shutdown` (기본값이 재부팅) 또는 `sudo shutdown -S reboot`
+- 전원 끄기(재부팅 안 함): `sudo shutdown -b` ⚠️ 2026-12-02에 이걸 재부팅으로 잘못 써서 파이가 꺼졌음. 다시 켜려면 전원을 뽑았다 꽂아야 함
 - 로그 보기: `sudo slog2info`
 
 ## 5. 빌드 환경 (PC)
