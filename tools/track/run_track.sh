@@ -8,7 +8,7 @@
 # 설정은 실행할 때 앞에 붙여서 바꾼다. 예)  SPEED=60 LINES=3 ./run_track.sh
 #   SPEED   기본 속도 0~255                  (기본 70)
 #   KP KH KD KS  조향 계수                   (기본 1.0 0.6 0.05 0.5)
-#   LINES   도착으로 볼 정지선 수, 0=계속 주행 (기본 2)
+#   LINES   도착으로 볼 정지선 수, 0=멈추지 않고 계속 주행 (기본 0: 대회에서 정지선 정지 불필요)
 #   MINRUN  최소 주행 시간(초)               (기본 20)
 #   OBS     1=장애물 판단 켬, 0=끔(차선만 시험) (기본 1)
 #   STOPCM RELCM  장애물 정지/해제 거리(cm)   (기본 25 35)
@@ -20,7 +20,7 @@
 cd "$(dirname "$0")" || exit 1
 
 SPEED=${SPEED:-70}; KP=${KP:-1.0}; KH=${KH:-0.6}; KD=${KD:-0.05}; KS=${KS:-0.5}
-LINES=${LINES:-2}; MINRUN=${MINRUN:-20}; OBS=${OBS:-1}; STOPCM=${STOPCM:-25}; RELCM=${RELCM:-35}
+LINES=${LINES:-0}; MINRUN=${MINRUN:-20}; OBS=${OBS:-1}; STOPCM=${STOPCM:-25}; RELCM=${RELCM:-35}
 MINPWM=${MINPWM:-0}; TRIM=${TRIM:-1.0,1.0}; FLOOR=${FLOOR:-150}; LANE=${LANE:-outer}
 
 # 수동 조작 대시보드(내 것 / A 의 dashboard-vision)와 동시에 돌리면 모터·GPIO 가 충돌함.

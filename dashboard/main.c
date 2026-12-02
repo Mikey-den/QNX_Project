@@ -144,7 +144,7 @@ static void on_ws_text(const char *msg, int len)
 
     if (monitor_mode) {
         /* 모니터 모드: 수동 조작(move/servo/buzzer)은 받지 않음 - 하드웨어는 자율주행 프로세스 것 */
-        double sp = 70, ln = 2;
+        double sp = 70, ln = 0;      /* 정지선 도착 판단 기본 끔 (대회에서 정지 불필요) */
         int obs = 1;
         json_num(msg, "speed", &sp);
         json_num(msg, "lines", &ln);
