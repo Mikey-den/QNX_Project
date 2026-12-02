@@ -3,6 +3,10 @@
 `QNX_팀업무분담_및_프로세스구조.pdf`(2026-11-25)의 설계를 코드로 옮긴 것입니다.
 **메시지 규격(`common/include/rb_msg.h`)은 셋이 합의한 뒤에 확정합니다.** 바꾸고 싶은 점은 PR 리뷰나 단톡방에서 말해 주세요.
 
+![QNX 프로세스·IPC 구조](docs/architecture.png)
+
+그림 원본은 `docs/architecture.svg`(확대해도 선명, 보고서용)이고, 다시 만들려면 `python tools/diagram/architecture.py`를 실행합니다.
+
 ## 폴더 구성
 
 | 폴더 | 담당 | 내용 |
