@@ -12,6 +12,8 @@ try {
     }
     & "$env:QNX_HOST/usr/bin/qcc.exe" -Vgcc_ntoaarch64le -std=gnu11 -D_QNX_SOURCE -Wall -Wextra -Werror -O2 -o export_recording_preview export_recording_preview.c
     if ($LASTEXITCODE -ne 0) { throw 'Video preview exporter build failed' }
+    & "$env:QNX_HOST/usr/bin/qcc.exe" -Vgcc_ntoaarch64le -std=gnu11 -D_QNX_SOURCE -Wall -Wextra -Werror -O2 -g -o test_lane_acquisition test_lane_acquisition.c lane_preview.c -lm
+    if ($LASTEXITCODE -ne 0) { throw 'Acquisition tests build failed' }
     & "$env:QNX_HOST/usr/bin/qcc.exe" -Vgcc_ntoaarch64le -std=gnu11 -D_QNX_SOURCE -Wall -Wextra -Werror -O2 -g -o test_lane_tracking test_lane_tracking.c lane_preview.c -lm
     if ($LASTEXITCODE -ne 0) { throw 'Tracking tests build failed' }
     & "$env:QNX_HOST/usr/bin/qcc.exe" -Vgcc_ntoaarch64le -std=gnu11 -D_QNX_SOURCE -Wall -Wextra -Werror -O2 -g -o test_auto_integration test_auto_integration.c -lm

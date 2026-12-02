@@ -54,7 +54,7 @@ static camera_status_t st;
 static volatile int    quit;
 static pthread_t       cam_thread;
 static int             cam_unit = CAM_DEFAULT_UNIT;
-static float vision_roi[8] = {0,.24f,1,.24f,1,1,0,1};
+static float vision_roi[8] = {0,0,1,0,1,1,0,1};
 static unsigned vision_revision = 1;
 int camera_set_vision_roi(const float corners[8]) {
     if(lane_preview_roi_valid(corners)) return -1;

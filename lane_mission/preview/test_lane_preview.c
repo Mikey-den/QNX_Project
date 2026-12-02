@@ -20,7 +20,7 @@ int main(void) {
     lane_preview_t *p=lane_preview_create(W,H);assert(p);
     float initial_x,initial_y;
     assert(!lane_preview_source_point(p,0,0,&initial_x,&initial_y));
-    assert(fabsf(initial_x)<.01f && fabsf(initial_y-.24f*(H-1))<.01f);
+    assert(fabsf(initial_x)<.01f && fabsf(initial_y)<.01f);
     assert(!lane_preview_source_point(p,W-1,H-1,&initial_x,&initial_y));
     assert(fabsf(initial_x-(W-1))<.01f && fabsf(initial_y-(H-1))<.01f);
     float corners[8]={0,0,1,0,1,1,0,1};
@@ -33,12 +33,13 @@ int main(void) {
     stripe(58,7,1);
     lane_preview_process(p,rgb,W,H,0,mask,overlay,&r);assert(!r.valid);
     stripe(254,7,0);
-    lane_preview_process(p,rgb,W,H,0,mask,overlay,&r);
+    for(int i=0;i<3;i++)lane_preview_process(p,rgb,W,H,0,mask,overlay,&r);
     assert(r.valid && r.points>=8);assert(fabsf(r.offset_normalized)<.08f);
     memset(rgb,0,sizeof(rgb));stripe(58,7,0);stripe(254,7,1);
     lane_preview_process(p,rgb,W,H,0,mask,overlay,&r);assert(!r.valid);
     assert(!lane_preview_set_roi(p,corners));
-    lane_preview_process(p,rgb,W,H,0,mask,overlay,&r);assert(r.valid && fabsf(r.offset_normalized)<.08f);
+    for(int i=0;i<3;i++){lane_preview_process(p,rgb,W,H,0,mask,overlay,&r);}
+    assert(r.valid && fabsf(r.offset_normalized)<.08f);
     memset(rgb,0,sizeof(rgb));stripe(58,7,1);stripe(170,100,0);
     lane_preview_process(p,rgb,W,H,0,mask,overlay,&r);assert(!r.valid);
     memset(rgb,0,sizeof(rgb));lane_preview_process(p,rgb,W,H,0,mask,overlay,&r);assert(!r.valid && r.points==0);

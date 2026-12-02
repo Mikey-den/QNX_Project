@@ -21,3 +21,4 @@ capture/capture_preview
 *.rgb
 *.log
 __pycache__/
+test_lane_acquisition

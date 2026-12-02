@@ -221,7 +221,7 @@ body[data-mode="drive"] #centerPane, body[data-mode="drive"] #rawPane { grid-col
     <div class="vision-meta"><span id="visionDetails">영상 처리 대기</span><span id="visionFps"></span></div>
     <details class="roi-settings"><summary>ROI / BEV 영역 조정</summary>
       <div class="roi-grid">
-        <label>ROI 상단 높이 <output id="roiTopV">24%</output><input id="roiTop" step="0.1" type="range" min="10" max="60" value="24"></label>
+        <label>ROI 상단 높이 <output id="roiTopV">0%</output><input id="roiTop" step="0.1" type="range" min="0" max="60" value="0"></label>
         <label>BEV 상단 왼쪽 <output id="roiLeftV">0%</output><input id="roiLeft" step="0.1" type="range" min="0" max="75" value="0"></label>
         <label>BEV 상단 오른쪽 <output id="roiRightV">100%</output><input id="roiRight" step="0.1" type="range" min="25" max="100" value="100"></label>
         <label>ROI 하단 높이 <output id="roiBottomV">100%</output><input id="roiBottom" step="0.1" type="range" min="40" max="100" value="100"></label>
@@ -469,11 +469,11 @@ setInterval(() => {
 
 /* ---------------- 카메라 프레임 ---------------- */
 const cv = $("cv"), ctx = cv.getContext("2d");
-let activeRoi=[0,.24,1,.24,1,1,0,1];
+let activeRoi=[0,0,1,0,1,1,0,1];
 // Rectangular ROI = crop/resize only; no perspective rectification.
 function isPerspectiveRoi(q){return Math.abs(q[0]-q[6])>.001 || Math.abs(q[2]-q[4])>.001;}
 let lastBevRoi=[.324,.302,.765,.302,.971,.674,.089,.674];
-let lastRawRoi=[0,.24,1,.24,1,1,0,1];
+let lastRawRoi=[0,0,1,0,1,1,0,1];
 try{const q=JSON.parse(localStorage.getItem('qnx:lastBevRoi'));if(Array.isArray(q)&&q.length===8&&q.every(v=>Number.isFinite(v)&&v>=0&&v<=1)&&isPerspectiveRoi(q))lastBevRoi=q;}catch(e){}
 $("useBev").addEventListener('change',()=>{
   const q=$("useBev").checked?[...lastBevRoi]:[...lastRawRoi];
@@ -601,7 +601,7 @@ function applyRoi(){
 $('applyRoi').addEventListener('click',applyRoi);
 $('resetRoi').addEventListener('click',()=>{
   const useBev=$('useBev').checked;
-  for(const [id,value] of [['roiTop',24],['roiLeft',useBev?35:0],['roiRight',useBev?65:100],['roiBottom',100],['roiNearLeft',useBev?1:0],['roiNearRight',useBev?99:100]]){$(id).value=value;$(id+'V').textContent=value+'%';}
+  for(const [id,value] of [['roiTop',useBev?24:0],['roiLeft',useBev?35:0],['roiRight',useBev?65:100],['roiBottom',100],['roiNearLeft',useBev?1:0],['roiNearRight',useBev?99:100]]){$(id).value=value;$(id+'V').textContent=value+'%';}
   applyRoi();
 });
 

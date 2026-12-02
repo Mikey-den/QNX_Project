@@ -8,11 +8,11 @@
 
 struct lane_preview {
     int w,h;double transform[8];int *map;unsigned char *labels;
-    double last_frame_ms,last_full_ms;int stable_frames;
+    double last_frame_ms,last_full_ms;int stable_frames,confirmed;
     float width_a,width_b,center_fit[3],profile_center[BANDS],train_min_y,train_max_y;
 };
 static void reset_history(lane_preview_t *p) {
-    p->last_full_ms=0;p->stable_frames=0;
+    p->last_full_ms=0;p->stable_frames=0;p->confirmed=0;
 }
 
 
@@ -87,7 +87,7 @@ lane_preview_t *lane_preview_create(int w,int h) {
     lane_preview_t *p=calloc(1,sizeof(*p));if(!p)return NULL;
     p->w=w;p->h=h;p->map=malloc((size_t)w*h*sizeof(int));p->labels=malloc((size_t)w*h);
     if(!p->map || !p->labels){lane_preview_destroy(p);return NULL;}
-    const float roi[8]={0,.24f,1,.24f,1,1,0,1};
+    const float roi[8]={0,0,1,0,1,1,0,1};
     if(lane_preview_set_roi(p,roi)){lane_preview_destroy(p);return NULL;}
     return p;
 }
@@ -177,7 +177,9 @@ int lane_preview_process_at(lane_preview_t *p,const uint8_t *rgb,int w,int h,int
         if(rotate180)at=w*h-1-at;
         memcpy(o,rgb+3*at,3);lane_rgb_hsv(o[0],o[1],o[2],hsv);
         int yellow=hsv[0]>=18 && hsv[0]<=35 && hsv[1]>=90 && hsv[2]>=90;
-        int white=hsv[1]<=50 && hsv[2]>=180;
+        /* Keep the usable white paint under red room lighting (S around 77).
+         * Leave saturated floor/paint outside this range; yellow wins above. */
+        int white=!yellow && hsv[1]<=100 && hsv[2]>=180;
         if(white)white_pixels++;
         p->labels[i]=yellow?1:white?2:0;
         m[0]=yellow||white?255:0;m[1]=yellow||white?255:0;m[2]=white?255:0;
@@ -189,6 +191,7 @@ int lane_preview_process_at(lane_preview_t *p,const uint8_t *rgb,int w,int h,int
     p->last_frame_ms=timestamp_ms;
     if(white_pixels>(unsigned)(w*h*.55f)){reset_history(p);p->last_frame_ms=timestamp_ms;return 0;}
     int history=p->last_full_ms>0 && timestamp_ms-p->last_full_ms<=HISTORY_MS;
+    if(!history){p->stable_frames=0;p->confirmed=0;}
     float yellow[BANDS],white[BANDS],center[BANDS],width[BANDS],ys[BANDS];
     trace_color(p,1,history,yellow);trace_color(p,2,history,white);
     float previous_width=0,previous_center=0;int previous_band=-1;
@@ -221,11 +224,13 @@ int lane_preview_process_at(lane_preview_t *p,const uint8_t *rgb,int w,int h,int
                 p->profile_center[b]=isfinite(center[b])?center[b]:modeled_center(p,ys[b]);
                 if(isfinite(center[b])){if(ys[b]<p->train_min_y)p->train_min_y=ys[b];if(ys[b]>p->train_max_y)p->train_max_y=ys[b];}
             }
-            p->last_full_ms=timestamp_ms;r->valid=1;r->points=paired;
+            if(p->stable_frames>=3)p->confirmed=1;
+            p->last_full_ms=timestamp_ms;r->valid=p->confirmed;r->points=paired;
             r->confidence=fminf(1,(float)paired/18);
         }
     }
-    if(!full && history && p->stable_frames>=3) {
+    if(!full && !p->confirmed)p->stable_frames=0;
+    if(!full && history && p->confirmed) {
         int contradictions=0;
         for(int b=0;b<BANDS;b++) {
             int have_y=isfinite(yellow[b]),have_w=isfinite(white[b]);
