@@ -1,0 +1,703 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raspbot 대시보드 · team10</title>
+<style>
+:root {
+  --bg: #0f1216; --panel: #171b21; --panel2: #1e232b; --line: #2a313b;
+  --text: #e6e9ee; --dim: #8a94a3; --accent: #4ea1ff;
+  --ok: #3ecf8e; --warn: #f5b942; --bad: #ff5d5d;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.4 system-ui, "Segoe UI", "Malgun Gothic", sans-serif; }
+header { display: flex; align-items: center; gap: 12px; padding: 10px 16px;
+  border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; }
+header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+header .sp { flex: 1; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px;
+  font-size: 12px; background: var(--panel2); border: 1px solid var(--line); color: var(--dim); white-space: nowrap; }
+.pill::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
+.pill.ok { color: var(--text); } .pill.ok::before { background: var(--ok); }
+.pill.warn { color: var(--text); } .pill.warn::before { background: var(--warn); }
+.pill.bad { color: var(--text); } .pill.bad::before { background: var(--bad); }
+
+main { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); gap: 14px; padding: 14px 16px; max-width: 1400px; margin: 0 auto; }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+.col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.card h2 { margin: 0 0 10px; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--dim);
+  display: flex; align-items: center; gap: 8px; }
+.card h2 .r { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 400; }
+
+/* 카메라 */
+.cam { position: relative; background: #000; border-radius: 8px; overflow: hidden; aspect-ratio: 4 / 3; }
+.cam canvas { width: 100%; height: 100%; display: block; object-fit: contain; image-rendering: auto; }
+.camtools { display: flex; gap: 6px; }
+.camtools .btn { padding: 3px 9px; font-size: 12px; font-weight: 500; text-transform: none; letter-spacing: 0; }
+.cam .ov { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  color: var(--dim); text-align: center; padding: 20px; gap: 6px; background: repeating-linear-gradient(45deg, #0b0d10 0 14px, #101318 14px 28px); }
+.cam .ov b { color: var(--text); font-size: 15px; }
+.cam .ov code { font-family: var(--mono); font-size: 12px; color: var(--warn); word-break: break-all; }
+.cam .hud { position: absolute; left: 8px; top: 8px; font: 12px var(--mono); background: rgba(0,0,0,.55); padding: 2px 6px; border-radius: 4px; }
+.cam .dist { position: absolute; right: 8px; top: 8px; font: 600 20px var(--mono); background: rgba(0,0,0,.55); padding: 2px 8px; border-radius: 4px; }
+
+/* 조작 */
+.ctl { display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items: center; }
+@media (max-width: 560px) { .ctl { grid-template-columns: 1fr; } }
+.pad { display: grid; grid-template-columns: repeat(3, 58px); grid-template-rows: repeat(3, 58px); gap: 6px; justify-content: center; }
+.pad button, .btn { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+  font: 600 15px system-ui, sans-serif; cursor: pointer; user-select: none; touch-action: none; }
+.pad button:hover, .btn:hover { border-color: var(--accent); }
+.pad button.on, .btn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.pad button small { display: block; font-size: 10px; color: var(--dim); font-weight: 400; }
+.pad button.on small { color: #e0eeff; }
+.pad .stopc { background: #3a1d1f; border-color: #5c2a2d; font-size: 12px; }
+.sliders { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.sl { display: grid; grid-template-columns: 64px 1fr 48px; gap: 8px; align-items: center; }
+.sl label { color: var(--dim); font-size: 13px; }
+.sl output { font: 13px var(--mono); text-align: right; }
+input[type=range] { width: 100%; accent-color: var(--accent); }
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn { padding: 8px 12px; font-size: 13px; }
+.estop { width: 100%; padding: 14px; font: 700 18px system-ui, sans-serif; letter-spacing: .04em; border-radius: 10px; cursor: pointer;
+  background: var(--bad); color: #fff; border: 2px solid #ff8a8a; }
+.estop.latched { background: #5a1517; border-color: var(--bad); animation: blink 1s steps(2) infinite; }
+@keyframes blink { 50% { border-color: #ffd0d0; } }
+.hint { color: var(--dim); font-size: 12px; }
+kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: var(--panel2); color: var(--text); }
+
+/* 센서 */
+.big { font: 600 34px var(--mono); }
+.big small { font-size: 14px; color: var(--dim); margin-left: 4px; }
+.bar { height: 10px; background: var(--panel2); border-radius: 5px; overflow: hidden; margin-top: 8px; border: 1px solid var(--line); }
+.bar > i { display: block; height: 100%; width: 0; background: var(--ok); transition: width .1s linear; }
+.scale { display: flex; justify-content: space-between; font: 11px var(--mono); color: var(--dim); margin-top: 3px; }
+.lines { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.lc { border: 1px solid var(--line); border-radius: 8px; padding: 10px 4px; text-align: center; background: #e9edf2; color: #1a1d22; }
+.lc.blk { background: #050607; color: #e6e9ee; border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.lc.err { background: var(--panel2); color: var(--dim); }
+.lc b { display: block; font-size: 13px; }
+.lc span { font: 11px var(--mono); opacity: .7; }
+
+.wheels { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.wh { text-align: center; }
+.wh .gauge { position: relative; height: 120px; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; margin: 6px auto; width: 56px; overflow: hidden; }
+.wh .gauge::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px dashed var(--dim); opacity: .6; }
+.wh .gauge i { position: absolute; left: 6px; right: 6px; background: var(--accent); border-radius: 3px; transition: all .1s linear; }
+.wh .gauge i.cmd { background: transparent; border: 1px dashed var(--warn); }
+.wh .v { font: 600 18px var(--mono); }
+.wh .d { font-size: 12px; color: var(--dim); }
+
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; }
+.kv dt { color: var(--dim); } .kv dd { margin: 0; font-family: var(--mono); text-align: right; }
+.flags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.err-line { font: 12px var(--mono); color: var(--warn); margin-top: 6px; word-break: break-all; min-height: 1em; }
+
+.vision-card { grid-column: 1 / -1; }
+.vision-grid { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px; }
+.vision-pane { min-width:0; }
+.vision-pane h3 { font-size:13px;margin:0 0 8px;min-height:30px;display:flex;align-items:center;gap:8px;flex-wrap:wrap; }
+.vision-pane .cam { aspect-ratio:16/9; }
+.vision-pane .hint { margin-top:7px; }
+.vision-note { position:absolute;bottom:7px;left:7px;right:7px;background:rgba(0,0,0,.65);color:#dce5ef;padding:4px 7px;font:12px var(--mono);border-radius:4px; }
+.vision-meta { display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px;color:var(--dim);font:12px var(--mono); }
+.roi-settings { margin-top:12px;border-top:1px solid var(--line);padding-top:10px; }
+.roi-settings summary { cursor:pointer;color:var(--dim); }
+.roi-grid { display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin:12px 0; }
+.roi-grid label { font-size:12px; }.roi-grid output { float:right;font-family:var(--mono); }
+@media(max-width:900px){.vision-grid{grid-template-columns:1fr}.roi-grid{grid-template-columns:1fr 1fr}.vision-card h2{flex-wrap:wrap}.vision-card h2 .r{margin-left:0;}}
+
+/* Presentation only: AMET-style ROI outline, on-image state and expanded video. */
+main { max-width:1680px; }
+.vision-card { padding:18px; }
+.vision-titlebar { display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:16px; }
+.eyebrow { color:var(--dim);font:11px var(--mono);letter-spacing:.12em;margin-bottom:5px; }
+.vision-titlebar h2 { color:var(--text);font-size:18px;letter-spacing:0;margin:0;text-transform:none;flex-wrap:wrap; }
+.mode-switch { display:flex;gap:4px;padding:4px;border:1px solid var(--line);border-radius:9px;background:#0b0e14; }
+.mode-switch .btn { border:0;padding:8px 14px; }
+.metrics { display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:9px;overflow:hidden;margin-bottom:10px; }
+.metrics>div { background:#111722;padding:11px 14px; }
+.metrics span { display:block;color:var(--dim);font-size:11px;margin-bottom:5px; }
+.metrics strong { font:600 18px var(--mono);color:#e8eff8; }
+.stream-info { color:var(--dim);font:11px var(--mono);margin-bottom:15px; }
+.vision-pane { background:#0b1019;border:1px solid var(--line);border-radius:9px;padding:10px; }
+.vision-pane h3 { font-size:12px;color:#cbd5e1;min-height:32px;margin-bottom:8px;justify-content:space-between; }
+.vision-pane .cam { border-radius:5px; }
+.expand-btn { color:#b9c8da;background:transparent;border:1px solid #354155;border-radius:5px;padding:3px 7px;cursor:pointer;font-size:11px; }
+.roi-guide { position:absolute;inset:0;width:100%;height:100%;pointer-events:none; }
+.raw-state { position:absolute;left:7px;top:7px;color:#eafff5;background:rgba(0,0,0,.7);padding:5px 7px;font:11px var(--mono);border-left:2px solid #2fe6a3;white-space:pre-line; }
+.vision-pane .hud { top:auto;bottom:7px; }
+.pane-footer { display:flex;gap:12px;justify-content:space-between;flex-wrap:wrap;font-size:11px;color:var(--dim);margin-top:9px; }
+.pane-footer input { vertical-align:middle;accent-color:#2fe6a3; }
+.legend-yellow { color:#f5d442; }.legend-green { color:#2fe6a3; }
+.fullscreen-hint { display:none; }
+body[data-mode="drive"] .vision-grid { grid-template-columns:minmax(0,2fr) minmax(0,1fr);align-items:stretch; }
+body[data-mode="drive"] #centerPane { grid-column:1;grid-row:1/3;display:flex;flex-direction:column;justify-content:center; }
+body[data-mode="drive"] #rawPane { grid-column:2;grid-row:1; }
+body[data-mode="drive"] #maskPane { grid-column:2;grid-row:2; }
+body[data-mode="drive"] .roi-settings { display:none; }
+.vision-pane:fullscreen { width:100vw;height:100vh;background:#000;border:0;border-radius:0;display:flex;flex-direction:column;padding:12px 20px; }
+.vision-pane:fullscreen h3 { flex:none; }
+.vision-pane:fullscreen .cam { width:min(100%,calc((100vh - 110px)*16/9));height:auto;flex:none;margin:auto; }
+.vision-pane:fullscreen .fullscreen-hint { display:block;color:#a9b8cb;font-size:12px;text-align:center;margin:8px; }
+@media(max-width:1100px){.metrics{grid-template-columns:repeat(3,minmax(0,1fr));}}
+@media(max-width:900px){body[data-mode="drive"] .vision-grid{grid-template-columns:1fr;}body[data-mode="drive"] #centerPane{grid-column:1;grid-row:1;}body[data-mode="drive"] #rawPane{grid-column:1;grid-row:2;}body[data-mode="drive"] #maskPane{grid-column:1;grid-row:3;}.vision-card{padding:12px;}}
+
+/* Two compact, simultaneous camera views in both modes. */
+.vision-card { padding:12px; }
+.vision-titlebar { margin-bottom:8px;gap:8px; }
+.metrics>div { padding:7px 10px; }
+.metrics strong { font-size:15px; }
+.stream-info { margin-bottom:8px; }
+.vision-grid, body[data-mode="drive"] .vision-grid { grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:start; }
+body[data-mode="drive"] #centerPane, body[data-mode="drive"] #rawPane { grid-column:auto;grid-row:auto;display:block; }
+.vision-pane { padding:7px; }
+.vision-pane h3 { font-size:11px;gap:4px;min-height:28px;margin-bottom:5px; }
+.pane-footer { font-size:10px;gap:4px;margin-top:5px; }
+.raw-state { font-size:9px;padding:3px 4px; }
+.vision-note { font-size:10px;padding:3px 4px; }
+.vision-meta { margin-top:7px;font-size:10px; }
+@media(max-width:900px){
+  main { padding:8px;gap:8px; }
+  .vision-grid, body[data-mode="drive"] .vision-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .vision-titlebar h2 { font-size:15px; }
+  .camtools { gap:3px;flex-wrap:wrap; }
+  .camtools .btn { font-size:10px;padding:2px 4px; }
+  .vision-pane .dist { font-size:13px;padding:2px 4px; }
+  header { padding:7px 8px;gap:5px;flex-wrap:wrap; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>Raspbot · team10</h1>
+  <span class="pill" id="pConn">연결 안 됨</span>
+  <span class="pill" id="pI2c">I2C</span>
+  <span class="pill" id="pCam">카메라</span>
+  <span class="pill" id="pPow">전원</span>
+  <span class="sp"></span>
+  <span class="hint" id="age"></span>
+</header>
+
+<main>
+  <section class="card vision-card">
+    <div class="vision-titlebar">
+      <div><div class="eyebrow">QNX · LANE MONITOR</div><h2>차선 인식 모니터 <span class="pill" id="visionState">검출 대기</span></h2></div>
+      <div class="mode-switch" role="group" aria-label="화면 모드"><button type="button" id="tuneMode" class="btn on" aria-pressed="true">튜닝 화면</button><button type="button" id="driveMode" class="btn" aria-pressed="false">주행 화면</button></div>
+    </div>
+    <div class="metrics" aria-label="영상 처리 상태">
+      <div><span>중앙 오차</span><strong id="metricOffset">—</strong></div>
+      <div><span>검출 점수</span><strong id="metricScore">—</strong></div>
+      <div><span>경로 지점</span><strong id="metricPoints">—</strong></div>
+      <div><span>처리 시간</span><strong id="metricTime">—</strong></div>
+      <div><span>화면 FPS</span><strong id="metricFps">—</strong></div>
+      <div><span>마지막 갱신</span><strong id="metricAge">대기</strong></div>
+    </div>
+    <div class="stream-info" id="camInfo"></div><label class="hint"><input id="useBev" type="checkbox"> BEV 원근 보정 사용</label><div class="hint" id="autoSafety">자동 주행 보호: 수동 모드</div>
+    <div class="vision-grid">
+      <div class="vision-pane" id="rawPane">
+        <h3>① 원본 + ROI <span class="camtools"><button class="btn" id="rot180" title="카메라가 거꾸로 달렸을 때">180° 회전</button><button class="btn" id="mirror">좌우 반전</button><button class="expand-btn" type="button" data-pane="rawPane">확대</button></span></h3>
+        <div class="cam"><canvas id="cv" width="640" height="360"></canvas>
+          <svg id="roiGuide" class="roi-guide" viewBox="0 0 100 100" preserveAspectRatio="none" aria-label="적용된 ROI 영역">
+            <path id="roiShade" fill="rgba(0,0,0,.32)" fill-rule="evenodd"></path>
+            <polygon id="roiOutline" fill="rgba(77,143,255,.06)" stroke="#4d8fff" stroke-width="2" vector-effect="non-scaling-stroke"></polygon>
+            <polygon id="bevOutline" fill="none" stroke="#2fe6a3" stroke-dasharray="6 5" stroke-width="1.5" vector-effect="non-scaling-stroke"></polygon>
+          </svg>
+          <div class="raw-state" id="rawState">영상 수신 대기</div>
+          <div class="ov" id="camOv"><b>카메라 영상 없음</b><span id="camWhy">서버 연결 대기 중</span><code id="camErr"></code></div>
+          <div class="hud" id="hud">L 0 · R 0</div><div class="dist" id="hudDist">-- cm</div>
+        </div>
+        <div class="pane-footer"><label><input type="checkbox" id="showRoi" checked> 파란 ROI 표시</label><label><input type="checkbox" id="showBevGuide"> BEV 기준선</label><span>파랑 = 인식 영역 · 초록 점선 = BEV 기준</span></div><div class="fullscreen-hint">ESC 닫기 · Space 비상정지</div>
+      </div>
+      <div class="vision-pane" id="centerPane"><h3><span id="processingHeading">② BEV · 중앙 경로</span> <button class="expand-btn" type="button" data-pane="centerPane">확대</button></h3>
+        <div class="cam"><canvas id="pathCv" width="640" height="360"></canvas><div class="vision-note" id="pathNotice">중앙 경로 대기</div></div>
+        <div class="pane-footer"><span class="legend-green">● 검출 경로(초록) · 추정 경로(주황)</span><span>최대 0.5초 보완</span></div><div class="fullscreen-hint">ESC 닫기 · Space 비상정지</div>
+      </div>
+    </div>
+    <div class="vision-meta"><span id="visionDetails">영상 처리 대기</span><span id="visionFps"></span></div>
+    <details class="roi-settings"><summary>ROI / BEV 영역 조정</summary>
+      <div class="roi-grid">
+        <label>ROI 상단 높이 <output id="roiTopV">24%</output><input id="roiTop" step="0.1" type="range" min="10" max="60" value="24"></label>
+        <label>BEV 상단 왼쪽 <output id="roiLeftV">0%</output><input id="roiLeft" step="0.1" type="range" min="0" max="75" value="0"></label>
+        <label>BEV 상단 오른쪽 <output id="roiRightV">100%</output><input id="roiRight" step="0.1" type="range" min="25" max="100" value="100"></label>
+        <label>ROI 하단 높이 <output id="roiBottomV">100%</output><input id="roiBottom" step="0.1" type="range" min="40" max="100" value="100"></label>
+        <label>BEV 하단 왼쪽 <output id="roiNearLeftV">0%</output><input id="roiNearLeft" type="range" min="0" max="75" step="0.1" value="0"></label>
+        <label>BEV 하단 오른쪽 <output id="roiNearRightV">100%</output><input id="roiNearRight" type="range" min="25" max="100" step="0.1" value="100"></label>
+      </div>
+      <div class="row"><button class="btn" id="applyRoi">ROI 적용</button><button class="btn" id="resetRoi">기본 영역</button><span class="hint" id="roiMessage">카메라 각도를 바꾸면 영역도 다시 맞춰주세요. BEV는 거리 보정 전의 시각화입니다.</span></div>
+    </details>
+  </section>
+
+  <div class="col">
+
+
+
+    <section class="card" id="cameraAngles">
+      <h2>카메라 각도 조절 <span class="r hint">0–180° · 1° 단위</span></h2>
+      <div class="sliders">
+        <div class="sl"><label for="pan">좌우 (팬)</label><input type="range" id="pan" step="1" min="0" max="180" value="90"><output id="panV">90°</output></div>
+        <div class="sl"><label for="tilt">상하 (틸트)</label><input type="range" id="tilt" step="1" min="0" max="180" value="90"><output id="tiltV">90°</output></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn" id="center">좌우·상하 90°로 맞추기</button>
+      </div>
+      <dl class="kv" style="margin-top:10px">
+        <dt>적용된 좌우 / 상하 각도</dt><dd id="servoV">-- / --</dd>
+      </dl>
+      <div class="hint" style="margin-top:8px">슬라이더로 실제 카메라 방향을 조절합니다. 영상의 180° 회전 버튼은 화면 보기 방향만 바꿉니다.</div>
+    </section>
+
+    <section class="card">
+      <h2>조작 <span class="r hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 주행 · <kbd>Space</kbd> 비상정지 · <kbd>B</kbd> 부저</span></h2>
+      <div class="ctl">
+        <div class="pad" id="pad">
+          <span></span><button data-k="w">▲<small>W</small></button><span></span>
+          <button data-k="a">◀<small>A</small></button><button class="stopc" id="padStop">정지</button><button data-k="d">▶<small>D</small></button>
+          <span></span><button data-k="s">▼<small>S</small></button><span></span>
+        </div>
+        <div class="sliders">
+          <div class="sl"><label for="spd">속도</label><input type="range" id="spd" min="0" max="255" value="120"><output id="spdV">120</output></div>
+          <div class="sl"><label for="turn">회전비</label><input type="range" id="turn" min="0" max="100" value="35"><output id="turnV">35%</output></div>
+          <div class="row">
+            <button class="btn" id="buzz">부저 (누르는 동안)</button>
+          </div>
+        </div>
+      </div>
+      <div style="margin-top:12px">
+        <button class="estop" id="estop">비상정지 (Space)</button>
+      </div>
+      <div class="hint" style="margin-top:8px">키를 누르고 있는 동안 100ms마다 명령을 보냅니다. 서버는 500ms 동안 명령이 없거나 브라우저가 끊기면 자동 정지합니다. 회전비 = W+A/D 때 안쪽 바퀴 속도 비율.</div>
+    </section>
+  </div>
+
+  <div class="col">
+    <section class="card">
+      <h2>초음파 거리 <span class="r hint" id="usNote"></span></h2>
+      <div class="big" id="usVal">--<small>cm</small></div>
+      <div class="bar"><i id="usBar"></i></div>
+      <div class="scale"><span>0</span><span>50</span><span>100</span><span>150 cm</span></div>
+    </section>
+
+    <section class="card">
+      <h2>라인 센서 <span class="r hint">검정 = 선 감지</span></h2>
+      <div class="lines" id="lines"></div>
+    </section>
+
+    <section class="card">
+      <h2>바퀴 <span class="r hint">실선 = 적용값 · 점선 = 명령값</span></h2>
+      <div class="wheels">
+        <div class="wh"><div class="d">왼쪽</div><div class="gauge"><i class="cmd" id="lCmd"></i><i id="lBar"></i></div><div class="v" id="lV">0</div><div class="d" id="lD">정지</div></div>
+        <div class="wh"><div class="d">오른쪽</div><div class="gauge"><i class="cmd" id="rCmd"></i><i id="rBar"></i></div><div class="v" id="rV">0</div><div class="d" id="rD">정지</div></div>
+      </div>
+      <dl class="kv" style="margin-top:10px">
+        <dt>I2C 전송 / 오류</dt><dd id="i2cCnt">0 / 0</dd>
+        <dt>watchdog 정지 횟수</dt><dd id="wdCnt">0</dd>
+      </dl>
+      <div class="err-line" id="i2cErr"></div>
+    </section>
+
+    <section class="card">
+      <h2>전원 (Pi 5)</h2>
+      <dl class="kv">
+        <dt>5V 입력 (EXT5V)</dt><dd id="ext5v">--</dd>
+        <dt>코어 전압</dt><dd id="coreV">--</dd>
+        <dt>SoC 온도</dt><dd id="temp">--</dd>
+        <dt>get_throttled</dt><dd id="thr">--</dd>
+      </dl>
+      <div class="flags" id="pflags"></div>
+      <div class="hint" style="margin-top:8px">배터리 전압은 확장보드에서 읽는 방법이 확인되지 않아 Pi 입력 전압과 저전압 플래그로 대신 표시합니다.</div>
+    </section>
+  </div>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const US_MAX = 150;
+
+/* ---------------- WebSocket ---------------- */
+let ws = null, lastMsg = 0, retry = 0;
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.binaryType = "arraybuffer";
+  ws.onopen = () => { retry = 0; setPill("pConn", "ok", "연결됨"); };
+  ws.onclose = () => { setPill("pConn", "bad", "연결 끊김 - 재연결 중"); setTimeout(connect, Math.min(3000, 500 + retry++ * 500)); };
+  ws.onerror = () => {};
+  ws.onmessage = (ev) => {
+    if (typeof ev.data === "string") { try { onStatus(JSON.parse(ev.data)); } catch (e) { console.warn(e); } }
+    else onFrame(ev.data);
+  };
+}
+function send(o) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); }
+function setPill(id, cls, text) { const p = $(id); p.className = "pill " + (cls || ""); p.textContent = text; }
+
+/* ---------------- 상태 표시 ---------------- */
+const lineEls = [];
+for (let i = 0; i < 4; i++) {
+  const d = document.createElement("div");
+  d.className = "lc"; d.innerHTML = `<b>X${i + 1}</b><span>--</span>`;
+  $("lines").appendChild(d); lineEls.push(d);
+}
+
+function wheel(prefix, dir, spd, cdir, cspd) {
+  const H = 50; // 게이지 절반 높이(%)
+  const set = (el, d, s) => {
+    const h = (s / 255) * H;
+    el.style.height = h + "%";
+    el.style.top = d ? (50 - h) + "%" : "50%";
+  };
+  set($(prefix + "Bar"), dir, spd);
+  set($(prefix + "Cmd"), cdir, cspd);
+  $(prefix + "V").textContent = spd ? (dir ? "+" : "−") + spd : "0";
+  $(prefix + "D").textContent = spd ? (dir ? "전진" : "후진") : "정지";
+}
+
+function onStatus(s) {
+  lastMsg = performance.now();
+
+  // 초음파
+  const us = s.ultrasonic_cm;
+  $("usVal").innerHTML = (us == null ? "--" : us.toFixed(1)) + "<small>cm</small>";
+  $("hudDist").textContent = (us == null ? "--" : us.toFixed(0)) + " cm";
+  const bar = $("usBar");
+  bar.style.width = us == null ? "0" : Math.min(100, us / US_MAX * 100) + "%";
+  bar.style.background = us == null ? "var(--dim)" : us < 15 ? "var(--bad)" : us < 30 ? "var(--warn)" : "var(--ok)";
+  $("usNote").textContent = us == null ? (s.gpio_ok ? "측정 실패/범위 밖" : "GPIO 오류") : "";
+
+  // 라인
+  for (let i = 0; i < 4; i++) {
+    const raw = s.line_raw[i];
+    lineEls[i].className = "lc" + (raw < 0 ? " err" : s.line[i] ? " blk" : "");
+    lineEls[i].querySelector("span").textContent = raw < 0 ? "ERR" : "raw " + raw;
+  }
+
+  // 바퀴
+  const m = s.motor, c = s.motor_cmd;
+  wheel("l", m.l_dir, m.l_spd, c.l_dir, c.l_spd);
+  wheel("r", m.r_dir, m.r_spd, c.r_dir, c.r_spd);
+  $("hud").textContent = `L ${m.l_spd ? (m.l_dir ? "+" : "−") + m.l_spd : 0} · R ${m.r_spd ? (m.r_dir ? "+" : "−") + m.r_spd : 0}`;
+  if(s.auto_safety){
+    const a=s.auto_safety;
+    const reasons={lane_lost:'차선 미검출',vision_stale:'영상 갱신 중단',command_timeout:'명령 시간 초과',stopped:'정지 요청'};
+    $("autoSafety").textContent=!a.active?'자동 주행 차선 유실 보호 준비 · 현재 수동 모드':a.tripped?'자동 주행 정지: '+(reasons[a.reason]||a.reason)+' · 재개 필요':'자동 주행 보호 활성';
+  }
+  for(const [elId,id,angle] of [['pan',1,s.servo.pan],['tilt',2,s.servo.tilt]]){
+    const el=$(elId);
+    if(document.activeElement!==el && !servoTimer[id]){
+      if(Number.isInteger(angle) && angle>=0 && angle<=180){el.value=angle;$(elId+'V').textContent=angle+'°';}
+      else $(elId+'V').textContent='미확인';
+    }
+  }
+  $("servoV").textContent = `${s.servo.pan < 0 ? "--" : s.servo.pan + "°"} / ${s.servo.tilt < 0 ? "--" : s.servo.tilt + "°"}`;
+  $("i2cCnt").textContent = `${s.i2c.tx} / ${s.i2c.errors}`;
+  $("wdCnt").textContent = s.watchdog.trips + (s.watchdog.tripped ? " (방금 정지)" : "");
+  $("i2cErr").textContent = s.i2c.last_err && !s.i2c.ok ? "I2C: " + s.i2c.last_err : "";
+
+  const i = s.i2c;
+  if (i.dry_run) setPill("pI2c", "warn", "I2C dry-run");
+  else if (!i.open) setPill("pI2c", "bad", "I2C 없음");
+  else if (i.stuck) setPill("pI2c", "bad", "I2C 응답 없음");
+  else if (i.tx && !i.ok) setPill("pI2c", "bad", "I2C 오류");
+  else setPill("pI2c", "ok", "I2C OK");
+
+    if (s.vision) {
+      if (s.vision.roi && !roiDirty) {
+        for (const [id,index] of [["roiTop",1],["roiLeft",0],["roiRight",2],["roiBottom",5],["roiNearLeft",6],["roiNearRight",4]]) {
+          const value=Math.round(s.vision.roi[index]*1000)/10;$(id).value=value;$(id+"V").textContent=value+"%";
+        }
+      }
+      const v = s.vision;
+      const warped=isPerspectiveRoi(v.roi || activeRoi);
+      $("useBev").checked=warped;
+      $("processingHeading").textContent=warped?'② BEV · 중앙 경로':'② ROI · 중앙 경로 (원근 보정 끔)';
+      if(warped){lastBevRoi=[...v.roi];try{localStorage.setItem('qnx:lastBevRoi',JSON.stringify(lastBevRoi));}catch(e){}}
+      else if(v.roi){lastRawRoi=[...v.roi];}
+
+      activeRoi=v.roi || activeRoi;drawRoiGuide();
+      $("metricOffset").textContent=s.camera_ok && v.valid ? (v.offset>=0?'+':'')+v.offset.toFixed(3) : '—';
+      $("metricScore").textContent=s.camera_ok ? v.confidence.toFixed(2) : '—';
+      $("metricPoints").textContent=s.camera_ok ? String(v.points) : '—';
+      $("metricTime").textContent=s.camera_ok ? v.process_ms.toFixed(1)+' ms' : '—';
+
+      setPill("visionState", s.camera_ok && v.valid && !v.estimated ? "ok" : "warn", s.camera_ok && v.valid ? (v.estimated?"한쪽 차선 보완 추정":"중앙 경로 검출") : "경계선 부족 / 미검출");
+      $("visionDetails").textContent = `처리 ${v.process_ms.toFixed(1)} ms · 경로 지점 ${v.points}개 · 양쪽 검출 ${v.observed_pairs||0}개${v.estimated?' · 보완 '+v.history_age_ms.toFixed(0)+'ms':''} · 중앙 오차 ${v.offset.toFixed(2)}`;
+    }
+  // 카메라
+  const cam = s.camera;
+  $("camOv").style.display = s.camera_ok ? "none" : "flex";
+  $("camWhy").textContent = cam.opened ? "카메라는 열렸지만 프레임이 들어오지 않음" : "카메라를 열지 못함 (5초마다 재시도)";
+  $("camErr").textContent = cam.err || "";
+  const sim = cam.unit === 1;
+  $("camInfo").textContent = (s.camera_ok
+    ? `${cam.w}×${cam.h} ← ${cam.src_w}×${cam.src_h} · ${cam.fps.toFixed(1)} fps · ${cam.jpeg ? "JPEG" : "RGB"}`
+    : "") + ` · 유닛 ${cam.unit}${sim ? " (컬러바 시뮬레이터)" : ""}`;
+  setPill("pCam", s.camera_ok && !sim ? "ok" : s.camera_ok || cam.opened ? "warn" : "bad",
+          s.camera_ok ? (sim ? "카메라 시뮬레이터" : "카메라 OK") : "카메라 없음");
+
+  // 전원
+  const p = s.power;
+  $("ext5v").textContent = p.ext5v == null ? "--" : p.ext5v.toFixed(2) + " V";
+  $("ext5v").style.color = p.ext5v != null && p.ext5v < 4.8 ? "var(--bad)" : "";
+  $("coreV").textContent = p.core_v == null ? "--" : p.core_v.toFixed(3) + " V";
+  $("temp").textContent = p.temp_c == null ? "--" : p.temp_c.toFixed(1) + " °C";
+  $("thr").textContent = p.ok ? p.throttled : "vcgencmd 실패";
+  const flags = [];
+  if (p.under_voltage) flags.push(["bad", "지금 저전압"]);
+  if (p.throttling) flags.push(["bad", "스로틀링 중"]);
+  if (p.freq_capped) flags.push(["warn", "클럭 제한"]);
+  if (p.under_voltage_seen) flags.push(["warn", "부팅 후 저전압 발생"]);
+  if (p.ok && !flags.length) flags.push(["ok", "정상"]);
+  $("pflags").innerHTML = flags.map(([c, t]) => `<span class="pill ${c}">${t}</span>`).join("");
+  const pw = !p.ok ? ["warn", "전원 ?"] : p.under_voltage || (p.ext5v != null && p.ext5v < 4.8) ? ["bad", "저전압!"]
+           : p.under_voltage_seen ? ["warn", "전원 주의"] : ["ok", "전원 OK"];
+  setPill("pPow", pw[0], pw[1]);
+
+  // 부저 표시
+  $("buzz").classList.toggle("on", !!s.buzzer);
+}
+
+setInterval(() => {
+  const a = performance.now() - lastMsg;
+  $("age").textContent = lastMsg ? (a > 1000 ? `데이터 ${(a / 1000).toFixed(1)}초 전` : "") : "";
+  if (lastMsg && a > 1500 && ws && ws.readyState === 1) setPill("pConn", "warn", "응답 지연");
+  else if (ws && ws.readyState === 1) setPill("pConn", "ok", "연결됨");
+}, 250);
+
+/* ---------------- 카메라 프레임 ---------------- */
+const cv = $("cv"), ctx = cv.getContext("2d");
+let activeRoi=[0,.24,1,.24,1,1,0,1];
+// Rectangular ROI = crop/resize only; no perspective rectification.
+function isPerspectiveRoi(q){return Math.abs(q[0]-q[6])>.001 || Math.abs(q[2]-q[4])>.001;}
+let lastBevRoi=[.324,.302,.765,.302,.971,.674,.089,.674];
+let lastRawRoi=[0,.24,1,.24,1,1,0,1];
+try{const q=JSON.parse(localStorage.getItem('qnx:lastBevRoi'));if(Array.isArray(q)&&q.length===8&&q.every(v=>Number.isFinite(v)&&v>=0&&v<=1)&&isPerspectiveRoi(q))lastBevRoi=q;}catch(e){}
+$("useBev").addEventListener('change',()=>{
+  const q=$("useBev").checked?[...lastBevRoi]:[...lastRawRoi];
+  const command={cmd:'vision_roi'};
+  for(let i=0;i<4;i++){command['x'+i]=q[2*i];command['y'+i]=q[2*i+1];}
+  roiDirty=false;send(command);
+});
+function drawRoiGuide(){
+  const top=Math.min(activeRoi[1],activeRoi[3]),bottom=Math.max(activeRoi[5],activeRoi[7]);
+  function displayPoints(q){
+    const points=[];
+    for(let i=0;i<8;i+=2){
+      let x=q[i],y=q[i+1];
+      if(!view.rot){x=1-x;y=1-y;}
+      if(view.mirror)x=1-x;
+      points.push([x*100,y*100]);
+    }
+    return points;
+  }
+  const points=displayPoints([0,top,1,top,1,bottom,0,bottom]);
+  $("roiOutline").setAttribute('points',points.map(p=>p.join(',')).join(' '));
+  $("roiShade").setAttribute('d','M0 0 H100 V100 H0 Z M'+points.map(p=>p.join(' ')).join(' L')+' Z');
+  $("bevOutline").setAttribute('points',displayPoints(activeRoi).map(p=>p.join(',')).join(' '));
+  $("bevOutline").style.display=$("showBevGuide").checked?'block':'none';
+  $("roiOutline").style.display=$("showRoi").checked?'block':'none';
+  $("roiShade").style.display=$("showRoi").checked?'block':'none';
+  $("roiGuide").style.display='block';
+}
+$("showRoi").addEventListener('change',drawRoiGuide);
+$("showBevGuide").addEventListener('change',drawRoiGuide);
+function setDisplayMode(mode){
+  document.body.dataset.mode=mode;
+  for(const [id,value] of [['tuneMode','tune'],['driveMode','drive']]){
+    $(id).classList.toggle('on',mode===value);$(id).setAttribute('aria-pressed',String(mode===value));
+  }
+  try{localStorage.setItem('qnxDisplayMode',mode);}catch(e){}
+}
+$("tuneMode").addEventListener('click',()=>setDisplayMode('tune'));
+$("driveMode").addEventListener('click',()=>setDisplayMode('drive'));
+let initialMode='tune';try{if(localStorage.getItem('qnxDisplayMode')==='drive')initialMode='drive';}catch(e){}
+setDisplayMode(initialMode);
+document.querySelectorAll('[data-pane]').forEach((button)=>button.addEventListener('click',()=>{
+  const pane=$(button.dataset.pane);
+  if(pane.requestFullscreen)pane.requestFullscreen().catch(()=>{});
+}));
+
+
+/* 화면 회전/반전 (보기에만 적용, 이 브라우저에 저장). 카메라가 거꾸로 달려 있어 기본 180° */
+const view = { rot: true, mirror: false };
+try { Object.assign(view, JSON.parse(localStorage.getItem("camView") || "{}")); } catch (e) {}
+function applyView() {
+  const t = [];
+  if (view.rot) t.push("rotate(180deg)");
+  if (view.mirror) t.push("scaleX(-1)");
+  cv.style.transform = t.join(" ");
+  drawRoiGuide();
+  $("rot180").classList.toggle("on", view.rot);
+  $("mirror").classList.toggle("on", view.mirror);
+  try { localStorage.setItem("camView", JSON.stringify(view)); } catch (e) {}
+}
+$("rot180").addEventListener("click", () => { view.rot = !view.rot; applyView(); });
+$("mirror").addEventListener("click", () => { view.mirror = !view.mirror; applyView(); });
+applyView();
+const visionCanvases = [cv, document.createElement("canvas"), $("pathCv")];
+const visionContexts = visionCanvases.map((c) => c.getContext("2d"));
+let roiDirty=false;
+let decoding = false, pending = null, rendered = 0, renderStart = performance.now(), lastVisionFrame = 0;
+async function decodeFrame(packet) {
+  const {u8, type, w, h} = packet;
+  if (type === 1) return createImageBitmap(new Blob([u8.subarray(8)], {type:"image/jpeg"}));
+  const image = new ImageData(w, h);
+  for(let i=0,j=8;i<w*h*4;i+=4,j+=3){image.data[i]=u8[j];image.data[i+1]=u8[j+1];image.data[i+2]=u8[j+2];image.data[i+3]=255;}
+  return createImageBitmap(image);
+}
+function onFrame(buf) {
+  const u8=new Uint8Array(buf);if(u8.length<8)return;
+  const type=u8[0],viewId=u8[1],w=u8[2]|u8[3]<<8,h=u8[4]|u8[5]<<8,seq=u8[6];
+  if(viewId>2 || (type!==1 && type!==2) || !w || !h || w>1920 || h>1080)return;
+  if(type===2 && u8.length<8+w*h*3)return;
+  if(viewId===0)pending={seq,frames:[null,null,null],flags:u8[7]};
+  if(!pending || pending.seq!==seq)return;
+  pending.frames[viewId]={u8,type,w,h};
+  if(!pending.frames.every(Boolean))return;
+  const group=pending;pending=null;if(decoding)return;
+  decoding=true;
+  Promise.allSettled(group.frames.map(decodeFrame)).then((results)=>{
+    const images=results.filter((r)=>r.status==='fulfilled').map((r)=>r.value);
+    if(results.some((r)=>r.status!=='fulfilled')){images.forEach((im)=>im.close());return;}
+    results.forEach((result,i)=>{
+      const canvas=visionCanvases[i],frame=group.frames[i];
+      if(canvas.width!==frame.w || canvas.height!==frame.h){canvas.width=frame.w;canvas.height=frame.h;}
+      visionContexts[i].drawImage(result.value,0,0);result.value.close();
+    });
+    const valid=Boolean(group.flags&128),points=group.flags&63,estimated=Boolean(group.flags&64);
+    $("rawState").textContent=(valid?(estimated?'ESTIMATED':'DETECTED'):'NOT DETECTED')+' · pairs '+points+' · frame '+group.seq;
+
+    $("pathNotice").textContent=valid?(estimated?'이전 경로·차선 폭으로 한쪽 선 보완 · 주황 경로':`중앙 경로 검출 · 추적 지점 ${points}개`):'중앙 경로 미검출 — 양쪽 경계선 확인 필요';
+    lastVisionFrame=performance.now();rendered++;
+    const elapsed=(lastVisionFrame-renderStart)/1000;
+    if(elapsed>=1){$("metricFps").textContent=(rendered/elapsed).toFixed(1);$("visionFps").textContent=`표시 ${(rendered/elapsed).toFixed(1)} FPS · 2화면 동기화`;rendered=0;renderStart=lastVisionFrame;}
+  }).catch(()=>{}).finally(()=>{decoding=false;});
+}
+setInterval(()=>{
+  $("metricAge").textContent=lastVisionFrame?((performance.now()-lastVisionFrame)/1000).toFixed(1)+' s':'대기';
+  if(lastVisionFrame && performance.now()-lastVisionFrame>2000){
+    $("rawState").textContent='STALE · 영상 갱신 대기';
+    $("metricOffset").textContent='—';$("metricScore").textContent='—';
+
+    for(let i=1;i<3;i++)visionContexts[i].clearRect(0,0,visionCanvases[i].width,visionCanvases[i].height);
+    $("pathNotice").textContent='영상 연결 대기';
+    setPill("visionState","warn","영상 연결 대기");
+  }
+},500);
+for(const id of ['roiTop','roiLeft','roiRight','roiBottom','roiNearLeft','roiNearRight']){
+  $(id).addEventListener('input',()=>{roiDirty=true;$(id+'V').textContent=$(id).value+'%';});
+}
+function applyRoi(){
+  const top=+$('roiTop').value/100,left=+$('roiLeft').value/100,right=+$('roiRight').value/100,bottom=+$('roiBottom').value/100;
+  const nearLeft=+$('roiNearLeft').value/100,nearRight=+$('roiNearRight').value/100;
+  if(right-left<.10 || nearRight-nearLeft<.10 || bottom-top<.15){$('roiMessage').textContent='상단 좌우 폭과 위아래 높이를 확인해주세요.';return;}
+  roiDirty=false;
+  send({cmd:'vision_roi',x0:left,y0:top,x1:right,y1:top,x2:nearRight,y2:bottom,x3:nearLeft,y3:bottom});
+  $('roiMessage').textContent='ROI 적용 요청을 보냈습니다. 처리 영상을 확인해주세요.';
+}
+$('applyRoi').addEventListener('click',applyRoi);
+$('resetRoi').addEventListener('click',()=>{
+  const useBev=$('useBev').checked;
+  for(const [id,value] of [['roiTop',24],['roiLeft',useBev?35:0],['roiRight',useBev?65:100],['roiBottom',100],['roiNearLeft',useBev?1:0],['roiNearRight',useBev?99:100]]){$(id).value=value;$(id+'V').textContent=value+'%';}
+  applyRoi();
+});
+
+/* ---------------- 주행 조작 ---------------- */
+const held = new Set();
+let estop = false, wasMoving = false;
+
+function drive() {
+  const f = (held.has("w") ? 1 : 0) - (held.has("s") ? 1 : 0);
+  const t = (held.has("d") ? 1 : 0) - (held.has("a") ? 1 : 0);
+  const v = +$("spd").value, k = +$("turn").value / 100;
+  let l = 0, r = 0;
+  if (f) {
+    l = r = v * f;
+    if (t > 0) r *= k; else if (t < 0) l *= k;
+  } else if (t) {
+    l = v * t; r = -v * t;  // 제자리 회전
+  }
+  return [Math.round(l), Math.round(r)];
+}
+
+function tick() {
+  for (const b of document.querySelectorAll("#pad button[data-k]")) b.classList.toggle("on", held.has(b.dataset.k));
+  if (estop) { held.clear(); return; }
+  const [l, r] = drive();
+  if (l || r) { send({ cmd: "move", l, r }); wasMoving = true; }
+  else if (wasMoving) { send({ cmd: "stop" }); wasMoving = false; }
+}
+setInterval(tick, 100);
+
+function press(k)   { if (estop) return; if (!held.has(k)) { held.add(k); tick(); } }
+function release(k) { if (held.delete(k)) tick(); }
+function allStop()  { held.clear(); send({ cmd: "stop" }); wasMoving = false; tick(); }
+
+function setEstop(on) {
+  estop = on;
+  allStop();
+  const b = $("estop");
+  b.classList.toggle("latched", on);
+  b.textContent = on ? "비상정지됨 - 클릭하면 해제" : "비상정지 (Space)";
+}
+$("estop").addEventListener("click", () => setEstop(!estop));
+$("padStop").addEventListener("pointerdown", (e) => { e.preventDefault(); allStop(); });
+
+const KEYMAP = { w: "w", a: "a", s: "s", d: "d", arrowup: "w", arrowleft: "a", arrowdown: "s", arrowright: "d" };
+window.addEventListener("keydown", (e) => {
+  const key = e.key.toLowerCase();
+  const onSlider = e.target && e.target.type === "range";
+  if (e.code === "Space") { e.preventDefault(); if (!e.repeat) setEstop(true); return; }
+  if (key === "b") { if (!e.repeat) buzzer(true); return; }
+  if (KEYMAP[key] && !(onSlider && key.startsWith("arrow"))) { e.preventDefault(); press(KEYMAP[key]); }
+});
+window.addEventListener("keyup", (e) => {
+  const key = e.key.toLowerCase();
+  if (key === "b") { buzzer(false); return; }
+  if (KEYMAP[key]) release(KEYMAP[key]);
+});
+window.addEventListener("blur", allStop);
+document.addEventListener("visibilitychange", () => { if (document.hidden) allStop(); });
+
+for (const b of document.querySelectorAll("#pad button[data-k]")) {
+  const k = b.dataset.k;
+  b.addEventListener("pointerdown", (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); press(k); });
+  b.addEventListener("pointerup", () => release(k));
+  b.addEventListener("pointercancel", () => release(k));
+  b.addEventListener("lostpointercapture", () => release(k));
+}
+
+/* ---------------- 슬라이더 / 서보 / 부저 ---------------- */
+$("spd").addEventListener("input", (e) => ($("spdV").textContent = e.target.value));
+$("turn").addEventListener("input", (e) => ($("turnV").textContent = e.target.value + "%"));
+
+const servoTimer = {};
+function sendServo(id, angle) { send({ cmd: "servo", id, angle }); }
+function servoSlider(elId, id) {
+  const el = $(elId);
+  el.addEventListener("input", () => {
+    $(elId + "V").textContent = el.value + "°";
+    if (servoTimer[id]) return;                 // 60ms 간격으로 제한
+    sendServo(id, +el.value);
+    servoTimer[id] = setTimeout(() => { servoTimer[id] = null; sendServo(id, +el.value); }, 60);
+  });
+}
+servoSlider("pan", 1);
+servoSlider("tilt", 2);
+$("center").addEventListener("click", () => {
+  for (const [elId, id] of [["pan", 1], ["tilt", 2]]) { $(elId).value = 90; $(elId + "V").textContent = "90°"; sendServo(id, 90); }
+});
+
+function buzzer(on) { send({ cmd: "buzzer", on }); }
+const bz = $("buzz");
+bz.addEventListener("pointerdown", (e) => { e.preventDefault(); bz.setPointerCapture(e.pointerId); buzzer(true); });
+bz.addEventListener("pointerup", () => buzzer(false));
+bz.addEventListener("lostpointercapture", () => buzzer(false));
+
+connect();
+</script>
+</body>
+</html>

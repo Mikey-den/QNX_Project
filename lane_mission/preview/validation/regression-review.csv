@@ -1,0 +1,20 @@
+frame_index,visual_category,review_source,note
+432,visible_track_crosswalk,512x288 compressed preview,qualitative inspection only; not ground-truth accuracy
+433,visible_track_crosswalk,512x288 compressed preview,qualitative inspection only; not ground-truth accuracy
+443,visible_track_crosswalk,512x288 compressed preview,qualitative inspection only; not ground-truth accuracy
+1002,single_boundary_or_cross_marking,512x288 compressed preview,qualitative inspection only; not ground-truth accuracy
+1007,single_boundary_or_cross_marking,512x288 compressed preview,qualitative inspection only; not ground-truth accuracy
+1278,motion_blur,512x288 compressed preview,qualitative inspection only; not ground-truth accuracy
+1284,visible_track_blur,512x288 compressed preview,qualitative inspection only; not ground-truth accuracy
+1347,visible_track_with_markings,512x288 compressed preview,qualitative inspection only; not ground-truth accuracy
+1523,visible_track_occlusion,512x288 compressed preview,qualitative inspection only; not ground-truth accuracy
+1529,camera_rotation_transition,512x288 compressed preview,qualitative inspection only; not ground-truth accuracy
+1556,off_track,512x288 compressed preview,qualitative inspection only; not ground-truth accuracy
+1604,off_track,512x288 compressed preview,qualitative inspection only; not ground-truth accuracy
+1605,off_track,512x288 compressed preview,qualitative inspection only; not ground-truth accuracy
+1606,off_track,512x288 compressed preview,qualitative inspection only; not ground-truth accuracy
+1608,off_track,512x288 compressed preview,qualitative inspection only; not ground-truth accuracy
+1609,off_track,512x288 compressed preview,qualitative inspection only; not ground-truth accuracy
+1610,off_track,512x288 compressed preview,qualitative inspection only; not ground-truth accuracy
+1616,off_track,512x288 compressed preview,qualitative inspection only; not ground-truth accuracy
+1631,off_track_blur,512x288 compressed preview,qualitative inspection only; not ground-truth accuracy
