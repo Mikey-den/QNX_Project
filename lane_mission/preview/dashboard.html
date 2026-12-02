@@ -239,14 +239,14 @@ body[data-mode="drive"] #centerPane, body[data-mode="drive"] #rawPane { grid-col
     <section class="card" id="cameraAngles">
       <h2>카메라 각도 조절 <span class="r hint">0–180° · 1° 단위</span></h2>
       <div class="sliders">
-        <div class="sl"><label for="pan">좌우 (팬)</label><input type="range" id="pan" step="1" min="0" max="180" value="90"><output id="panV">90°</output></div>
-        <div class="sl"><label for="tilt">상하 (틸트)</label><input type="range" id="tilt" step="1" min="0" max="180" value="90"><output id="tiltV">90°</output></div>
+        <div class="sl"><label for="pan">상하 (틸트)</label><input type="range" id="pan" step="1" min="0" max="180" value="90"><output id="panV">90°</output></div>
+        <div class="sl"><label for="tilt">좌우 (팬)</label><input type="range" id="tilt" step="1" min="0" max="180" value="90"><output id="tiltV">90°</output></div>
       </div>
       <div class="row" style="margin-top:12px">
         <button class="btn" id="center">좌우·상하 90°로 맞추기</button>
       </div>
       <dl class="kv" style="margin-top:10px">
-        <dt>적용된 좌우 / 상하 각도</dt><dd id="servoV">-- / --</dd>
+        <dt>적용된 상하 / 좌우 각도</dt><dd id="servoV">-- / --</dd>
       </dl>
       <div class="hint" style="margin-top:8px">슬라이더로 실제 카메라 방향을 조절합니다. 영상의 180° 회전 버튼은 화면 보기 방향만 바꿉니다.</div>
     </section>
