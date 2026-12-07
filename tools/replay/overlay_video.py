@@ -1,6 +1,8 @@
 """lane_mission CSV 를 녹화 MP4 의 모든 프레임에 그려 결과 영상을 만든다.
 
 사용: python overlay_video.py lane.csv 녹화.mp4 결과.mp4 [시작초 끝초]
+      python overlay_video.py lane.csv frames폴더 결과.mp4 [시작초 끝초]
+        frames폴더 = 트랙 주행 때 lane_mission -r 로 저장한 프레임번호.jpg (파이 ~/rb/logs/runNN/frames)
 
 화면 표시
   노란 점 = 노란선 검출, 흰 원 = 흰선 검출, 초록 점 = 목표 경로
@@ -8,7 +10,7 @@
   모드 색: PAIR 초록 / EST 연두 / YELLOW 노랑 / WHITE 흰색 / HOLD 주황 / NONE 빨강(정지)
   오른쪽 위 = 차로 모드 (OUTER 바깥: 노란선 왼쪽 / INNER 안쪽: 노란선 오른쪽), CSV 에 lane 열이 있을 때
 """
-import csv, math, sys
+import csv, glob, math, os, sys
 import cv2
 
 csv_path, video, out = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -24,8 +26,30 @@ band_y = [(H * (24 - b - 1) // 24 + H * (24 - b) // 24 - 1) * 0.5 for b in range
 MODE_COLOR = {"PAIR": (0, 200, 0), "EST": (120, 230, 120), "YELLOW": (0, 220, 255),
               "WHITE": (255, 255, 255), "HOLD": (0, 140, 255), "NONE": (0, 0, 230)}
 
-cap = cv2.VideoCapture(video)
-fps = cap.get(cv2.CAP_PROP_FPS) or 15
+if os.path.isdir(video):
+    # 트랙 주행 저장 프레임: 파일 이름 = CSV frame 번호. 영상 속도는 실제 시간에 맞춤
+    files = sorted(glob.glob(os.path.join(video, "*.jpg")), key=lambda f: int(os.path.basename(f)[:-4]))
+    nums = [int(os.path.basename(f)[:-4]) for f in files]
+    ts = [float(rows[k]["t_ms"]) for k in nums if k in rows]
+    fps = (len(ts) - 1) / ((ts[-1] - ts[0]) / 1000) if len(ts) > 1 and ts[-1] > ts[0] else 10
+    fps = max(1.0, min(30.0, round(fps, 1)))
+    print(f"프레임 {len(files)}장, {fps} fps")
+
+    class FrameDir:
+        def __init__(self):
+            self.i = 0
+        def read(self):
+            while self.i < len(files):
+                f, k = files[self.i], nums[self.i]
+                self.i += 1
+                img = cv2.imread(f)
+                if img is not None:
+                    return True, (k, img)
+            return False, None
+    cap = FrameDir()
+else:
+    cap = cv2.VideoCapture(video)
+    fps = cap.get(cv2.CAP_PROP_FPS) or 15
 writer = None
 for fourcc in ("avc1", "mp4v"):
     writer = cv2.VideoWriter(out, cv2.VideoWriter_fourcc(*fourcc), fps, (W, H + BAR))
@@ -42,6 +66,8 @@ while True:
     ok, img = cap.read()
     if not ok:
         break
+    if isinstance(img, tuple):      # 프레임 폴더: (frame 번호, 영상)
+        n, img = img
     r = rows.get(n)
     n += 1
     if r is None:
@@ -50,6 +76,7 @@ while True:
     if t < t_from or t > t_to:
         continue
     img = cv2.resize(img, (W, H))
+    cv2.line(img, (W // 2, 0), (W // 2, H), (90, 90, 90), 1)     # 화면 중앙 = 차 정면
     for b in range(24):
         y = int(band_y[b])
         yx, wx, cx = num(r, f"y{b}"), num(r, f"w{b}"), num(r, f"c{b}")
@@ -77,4 +104,6 @@ while True:
     written += 1
 
 writer.release()
+if hasattr(cap, "release"):
+    cap.release()
 print(f"저장: {out} ({written}프레임, {written / fps:.1f}초)")

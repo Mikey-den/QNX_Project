@@ -150,6 +150,13 @@ static void on_ws_text(const char *msg, int len)
         json_num(msg, "lines", &ln);
         json_bool(msg, "obs", &obs);
         /* 일반 "stop"(창 포커스 잃음 등)은 무시. 비상정지 버튼/스페이스는 화면에서 auto_stop 을 직접 보냄 */
+        if (strcmp(cmd, "servo") == 0) {          /* 카메라 각도 맞추기 (control_service 경유) */
+            double id = 0, ang = 90;
+            if (json_num(msg, "id", &id) && json_num(msg, "angle", &ang))
+                monitor_servo((int)id, (int)ang);
+            return;
+        }
+        if (strcmp(cmd, "cam_save") == 0) { monitor_cam_save(); return; }
         monitor_command(cmd, (int)sp, (int)ln, obs);
         return;
     }
@@ -208,7 +215,7 @@ int build_status_json(char *buf, int size)
     camera_get_status(&c);
 
     /* 모니터 모드: 센서·모터 값은 자율주행 프로세스(sensor/control_service)에서 받은 것으로 채움 */
-    char autoj[640] = "";
+    char autoj[800] = "";
     if (monitor_mode) {
         monitor_view_t v;
         monitor_get(&v);
@@ -227,11 +234,12 @@ int build_status_json(char *buf, int size)
                  ",\"mode\":\"monitor\",\"auto\":{\"stack\":%s,\"busy\":%s,\"dec_ok\":%s,\"state\":\"%s\","
                  "\"run_s\":%.1f,\"stoplines\":%d,\"target\":%d,\"on_line\":%s,\"speed\":%d,\"steer\":%.2f,"
                  "\"lane_valid\":%s,\"lane_age_ms\":%d,\"obs_stop\":%s,\"obs_cm\":%.0f,\"ctl_timeout\":%s,"
-                 "\"msg\":\"%s\"}",
+                 "\"msg\":\"%s\",\"cam\":{\"tilt\":%d,\"pan\":%d,\"saved_tilt\":%d,\"saved_pan\":%d,\"offset\":%.3f}}",
                  v.stack ? "true" : "false", v.busy ? "true" : "false", v.dec_ok ? "true" : "false", st_esc,
                  v.run_s, v.stoplines, v.stopline_target, v.on_line ? "true" : "false", v.cmd_speed, v.cmd_steer,
                  v.lane_valid ? "true" : "false", v.lane_age_ms, v.obs_stop ? "true" : "false", v.obs_cm,
-                 v.ctl_timeout ? "true" : "false", msg_esc);
+                 v.ctl_timeout ? "true" : "false", msg_esc,
+                 v.cam_tilt, v.cam_pan, v.saved_tilt, v.saved_pan, v.saved_offset);
     }
 
     char us[16], e5[16], cv[16], tc[16], i2c_err[96], cam_err[160];

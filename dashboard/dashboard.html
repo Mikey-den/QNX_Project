@@ -107,6 +107,11 @@ kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width
 .abtns .btn:disabled { opacity: .4; cursor: not-allowed; }
 .abtns .go { background: #1e5631; border-color: var(--ok); }
 .abtns .halt { background: var(--bad); border-color: #ff8a8a; color: #fff; }
+/* 카메라 각도 카드 (모니터 모드) */
+.camset { display: grid; grid-template-columns: 70px auto 52px auto 1fr; gap: 6px 8px; align-items: center; }
+.camset b { font: 600 16px var(--mono); text-align: center; }
+.camset .btn { padding: 5px 9px; font-size: 13px; }
+.camset .sv { color: var(--dim); font: 12px var(--mono); }
 </style>
 </head>
 <body>
@@ -127,6 +132,7 @@ kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width
         <span class="camtools">
           <button class="btn" id="rot180" title="카메라가 거꾸로 달렸을 때">180° 회전</button>
           <button class="btn" id="mirror">좌우 반전</button>
+          <button class="btn" id="guide" title="중앙선(차 정면)과 차선 인식 높이 표시">가이드</button>
         </span>
         <span class="r hint" id="camInfo"></span></h2>
       <div class="cam">
@@ -135,6 +141,29 @@ kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width
         <div class="hud" id="hud">L 0 · R 0</div>
         <div class="dist" id="hudDist">-- cm</div>
       </div>
+    </section>
+
+    <section class="card" id="camCard" hidden>
+      <h2>카메라 각도 (고정값) <span class="r hint" id="camSaved"></span></h2>
+      <div class="camset">
+        <span>상하 (1)</span>
+        <span class="row"><button class="btn" data-cs="1,-5">−5</button><button class="btn" data-cs="1,-1">−1</button></span>
+        <b id="camTilt">--</b>
+        <span class="row"><button class="btn" data-cs="1,1">+1</button><button class="btn" data-cs="1,5">+5</button></span>
+        <span></span>
+        <span>좌우 (2)</span>
+        <span class="row"><button class="btn" data-cs="2,-5">−5</button><button class="btn" data-cs="2,-1">−1</button></span>
+        <b id="camPan">--</b>
+        <span class="row"><button class="btn" data-cs="2,1">+1</button><button class="btn" data-cs="2,5">+5</button></span>
+        <span></span>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn" id="camSave">이 각도로 저장 (다음 켜기부터 항상 적용)</button>
+        <button class="btn" id="camRevert">저장값으로 되돌리기</button>
+      </div>
+      <div class="hint" style="margin-top:8px">자율주행을 켠 상태에서만 움직입니다. 차를 직선 차로 한가운데에 똑바로 놓고 <b>가이드</b>를 켠 뒤:
+        ① 좌우: 노란선과 흰선의 가운데가 초록 세로선에 오게 ② 상하: 아래쪽 점선(80%) 높이에서 두 선이 화면 안쪽(분홍 표시 근처)에 오게.
+        손으로 카메라를 돌리지 마세요 (켤 때마다 저장값으로 돌아갑니다).</div>
     </section>
 
     <section class="card" id="manualCard">
@@ -287,6 +316,8 @@ function updateAuto(s) {
     $("autoOff").hidden = mon;
     $("manualCtl").style.display = mon ? "none" : "";       // 수동 조작은 모니터 모드에서 숨김
     $("estop").textContent = mon ? "자율주행 정지 (Space)" : "비상정지 (Space)";
+    $("camCard").hidden = !mon;
+    if (mon && view.rot) { view.rot = false; applyView(); }   // 모니터 모드 영상은 camera_service 가 이미 바로 세움
   }
   if (!mon) return;
   const a = s.auto;
@@ -304,7 +335,33 @@ function updateAuto(s) {
   $("aStart").disabled = a.busy || !a.dec_ok;
   $("aStop").disabled = !a.dec_ok;
   $("aKill").disabled = a.busy || !a.stack;
+  if (a.cam) {
+    camNow = { tilt: a.cam.tilt, pan: a.cam.pan };
+    $("camTilt").textContent = a.cam.tilt + "°";
+    $("camPan").textContent = a.cam.pan + "°";
+    const same = a.cam.tilt === a.cam.saved_tilt && a.cam.pan === a.cam.saved_pan;
+    $("camSaved").textContent = `저장값 ${a.cam.saved_tilt}° / ${a.cam.saved_pan}°` + (same ? "" : "  (저장 안 됨)")
+      + (a.cam.offset ? `  · 중앙보정 ${a.cam.offset}` : "");
+    $("camSaved").style.color = same ? "" : "var(--warn)";
+    camSavedV = { tilt: a.cam.saved_tilt, pan: a.cam.saved_pan };
+  }
+  document.querySelectorAll("#camCard button").forEach((b) => { b.disabled = !a.stack || a.busy; });
 }
+let camNow = null, camSavedV = null;
+document.querySelectorAll("[data-cs]").forEach((b) => b.addEventListener("click", () => {
+  if (!camNow) return;
+  const [id, d] = b.dataset.cs.split(",").map(Number);
+  const cur = id === 1 ? camNow.tilt : camNow.pan;
+  const v = Math.max(0, Math.min(180, cur + d));
+  if (id === 1) camNow.tilt = v; else camNow.pan = v;
+  send({ cmd: "servo", id, angle: v });
+}));
+$("camSave").addEventListener("click", () => send({ cmd: "cam_save" }));
+$("camRevert").addEventListener("click", () => {
+  if (!camSavedV) return;
+  send({ cmd: "servo", id: 1, angle: camSavedV.tilt });
+  send({ cmd: "servo", id: 2, angle: camSavedV.pan });
+});
 function autoStop() { send({ cmd: "auto_stop" }); }
 $("aStack").addEventListener("click", () => send({ cmd: "stack_start", speed: +$("aSpeed").value,
                                                      lines: +$("aLines").value, obs: $("aObs").checked }));
@@ -403,10 +460,12 @@ function applyView() {
   cv.style.transform = t.join(" ");
   $("rot180").classList.toggle("on", view.rot);
   $("mirror").classList.toggle("on", view.mirror);
+  $("guide").classList.toggle("on", !!view.guide);
   try { localStorage.setItem("camView", JSON.stringify(view)); } catch (e) {}
 }
 $("rot180").addEventListener("click", () => { view.rot = !view.rot; applyView(); });
 $("mirror").addEventListener("click", () => { view.mirror = !view.mirror; applyView(); });
+$("guide").addEventListener("click", () => { view.guide = !view.guide; applyView(); });
 applyView();
 let decoding = false;
 function onFrame(buf) {
@@ -419,13 +478,33 @@ function onFrame(buf) {
     if (decoding) return; // 디코딩이 밀리면 프레임 버림
     decoding = true;
     createImageBitmap(new Blob([u8.subarray(8)], { type: "image/jpeg" }))
-      .then((bmp) => { ctx.drawImage(bmp, 0, 0); bmp.close && bmp.close(); })
+      .then((bmp) => { ctx.drawImage(bmp, 0, 0); bmp.close && bmp.close(); drawGuide(w, h); })
       .catch(() => {}).finally(() => { decoding = false; });
   } else if (type === 2 && u8.length >= 8 + w * h * 3) {
     const img = ctx.createImageData(w, h), d = img.data;
     for (let i = 0, j = 8; i < w * h * 4; i += 4, j += 3) { d[i] = u8[j]; d[i + 1] = u8[j + 1]; d[i + 2] = u8[j + 2]; d[i + 3] = 255; }
     ctx.putImageData(img, 0, 0);
+    drawGuide(w, h);
   }
+}
+/* 가이드: 초록 세로선 = 화면 중앙(차 정면), 점선 = lane_mission 의 중앙 오차 높이(80%)와 코너 예측 높이(50%),
+ * 분홍 표시 = 80% 높이에서 차선이 오면 좋은 위치(폭의 20%·80%). 화면 회전(CSS) 중이면 위아래를 뒤집어 그림 */
+function drawGuide(w, h) {
+  if (!view.guide) return;
+  const Y = (r) => (view.rot ? 1 - r : r) * h;
+  ctx.save();
+  ctx.lineWidth = Math.max(1, w / 320);
+  ctx.strokeStyle = "rgba(62,207,142,.9)";
+  ctx.beginPath(); ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h); ctx.stroke();
+  ctx.setLineDash([6, 5]);
+  for (const [r, col] of [[0.80, "rgba(78,161,255,.9)"], [0.50, "rgba(245,185,66,.8)"]]) {
+    ctx.strokeStyle = col;
+    ctx.beginPath(); ctx.moveTo(0, Y(r)); ctx.lineTo(w, Y(r)); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  ctx.fillStyle = "rgba(255,105,180,.9)";
+  for (const x of [0.2, 0.8]) ctx.fillRect(x * w - 2, Y(0.80) - 9, 4, 18);
+  ctx.restore();
 }
 
 /* ---------------- 주행 조작 ---------------- */

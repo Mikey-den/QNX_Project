@@ -7,6 +7,8 @@
  *     auto_start / auto_stop  -> decision 에 RB_MSG_RUN_CTRL (출발 / IDLE)
  *     stack_start             -> ~/rb/run_track.sh 실행 (속도·정지선 수·장애물 설정을 환경변수로)
  *     stack_stop              -> ~/rb/stop_track.sh 실행
+ *     servo / cam_save        -> 카메라 각도: control_service 에 RB_MSG_SERVO_CMD / ~/rb/camera.conf 에 저장
+ *                                (run_track.sh 가 켤 때 camera.conf 의 TILT, PAN, OFFSET 을 적용 = 항상 같은 각도)
  *   스크립트 실행은 몇 초 걸리므로 별도 스레드에서 한다 (웹 서버가 멈추지 않게).
  */
 #include <sys/wait.h>
@@ -23,6 +25,25 @@ static const char *state_name(int s)
     static const char *n[] = { "IDLE", "RUN", "STOP_OBSTACLE", "STOP_NO_LANE", "STOP_NO_OBSTACLE_DATA",
                                "START", "FINISHED" };
     return s >= 0 && s < 7 ? n[s] : "?";
+}
+
+/* ---------------- 카메라 각도 고정값 (rb_dir/camera.conf: TILT= PAN= OFFSET=) ---------------- */
+static void cam_conf_load(void)
+{
+    char path[300], line[96];
+    snprintf(path, sizeof(path), "%s/camera.conf", rb_dir);
+    view.saved_tilt = RB_CAMERA_TILT_DEG;
+    view.saved_pan = RB_CAMERA_PAN_DEG;
+    view.saved_offset = 0;
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    while (fgets(line, sizeof(line), f)) {
+        int v; float o;
+        if (sscanf(line, "TILT=%d", &v) == 1 && v >= 0 && v <= 180) view.saved_tilt = v;
+        else if (sscanf(line, "PAN=%d", &v) == 1 && v >= 0 && v <= 180) view.saved_pan = v;
+        else if (sscanf(line, "OFFSET=%f", &o) == 1 && o > -1 && o < 1) view.saved_offset = o;
+    }
+    fclose(f);
 }
 
 static void set_msg(const char *fmt, const char *a)
@@ -143,10 +164,61 @@ void monitor_command(const char *cmd, int speed, int lines, int obs)
         if (lines > 20) lines = 20;
         char inner[96];
         snprintf(inner, sizeof(inner), "SPEED=%d LINES=%d OBS=%d ./run_track.sh", speed, lines, obs ? 1 : 0);
+        pthread_mutex_lock(&lock);       /* 켜면 control_service 가 저장된 각도로 맞춘다 */
+        cam_conf_load();
+        view.cam_tilt = view.saved_tilt;
+        view.cam_pan = view.saved_pan;
+        pthread_mutex_unlock(&lock);
         run_script("자율주행 켜기", inner);
     } else if (!strcmp(cmd, "stack_stop")) {
         run_script("자율주행 끄기", "./stop_track.sh");
     }
+}
+
+void monitor_servo(int id, int angle)
+{
+    if (id != RB_SERVO_TILT_ID && id != RB_SERVO_PAN_ID) return;
+    if (angle < 0) angle = 0;
+    if (angle > 180) angle = 180;
+    rb_client_t ctl = RB_CLIENT_INIT(RB_NAME_CONTROL);
+    rb_servo_cmd_t m;
+    memset(&m, 0, sizeof(m));
+    rb_hdr_init(&m.hdr, RB_MSG_SERVO_CMD, 0);
+    m.servo_id = (int16_t)id;
+    m.angle = (int16_t)angle;
+    rb_reply_t r;
+    memset(&r, 0, sizeof(r));
+    int rc = rb_client_send(&ctl, &m, sizeof(m), &r, sizeof(r));
+    if (ctl.coid >= 0) name_close(ctl.coid);
+    if (rc || r.status) {
+        set_msg("%s", "카메라 각도 변경 실패: 자율주행을 먼저 켜세요 (서보는 control_service 가 움직임)");
+        return;
+    }
+    pthread_mutex_lock(&lock);
+    if (id == RB_SERVO_TILT_ID) view.cam_tilt = angle; else view.cam_pan = angle;
+    pthread_mutex_unlock(&lock);
+}
+
+void monitor_cam_save(void)
+{
+    char path[300], tmp[310];
+    snprintf(path, sizeof(path), "%s/camera.conf", rb_dir);
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    pthread_mutex_lock(&lock);
+    int t = view.cam_tilt, p = view.cam_pan;
+    float o = view.saved_offset;
+    pthread_mutex_unlock(&lock);
+    FILE *f = fopen(tmp, "w");
+    if (!f || fprintf(f, "# 카메라 고정값 (대시보드에서 저장). run_track.sh 가 켤 때 적용\n"
+                         "TILT=%d\nPAN=%d\nOFFSET=%.3f\n", t, p, o) < 0 || fclose(f) != 0 || rename(tmp, path) != 0) {
+        set_msg("%s", "카메라 각도 저장 실패");
+        return;
+    }
+    pthread_mutex_lock(&lock);
+    view.saved_tilt = t; view.saved_pan = p;
+    snprintf(view.msg, sizeof(view.msg), "카메라 각도 저장: 상하 %d° / 좌우 %d° (다음 켜기부터 적용)", t, p);
+    pthread_mutex_unlock(&lock);
+    fprintf(stderr, "[monitor] %s\n", view.msg);
 }
 
 void monitor_get(monitor_view_t *out)
@@ -165,6 +237,9 @@ int monitor_init(const char *dir)
     view.us_cm = -1;
     snprintf(view.state, sizeof(view.state), "꺼짐");
     snprintf(view.msg, sizeof(view.msg), "모니터 모드: %s", rb_dir);
+    cam_conf_load();
+    view.cam_tilt = view.saved_tilt;     /* 자율주행이 켜져 있으면 control_service 가 이 값으로 맞춰 둔 상태 */
+    view.cam_pan = view.saved_pan;
     fprintf(stderr, "[monitor] 모니터 모드 - 하드웨어는 자율주행 프로세스가 사용. 스크립트 위치 %s\n", rb_dir);
     pthread_t t;
     return start_thread(&t, PRIO_STATUS, poll_main, NULL, "monitor");

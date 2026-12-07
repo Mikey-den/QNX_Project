@@ -24,29 +24,39 @@
  *                한쪽 선 모드는 끊김 없이 이어서 따라가는 중이거나, 마지막 양쪽 선 확인 후 -S ms 안에서만.
  *                한 프레임 사이 경로가 화면 폭 30% 넘게 튀면 버림.
  *   4. 조향: 경로 점들(앞쪽 구간 우선, 모자라면 화면 아래쪽부터)에 직선을 맞춰
- *        e    = 그 점들 높이에서 경로가 화면 중앙에서 벗어난 정도 (-1 왼쪽 ~ +1 오른쪽)
- *        head = 먼 쪽(LOOK_FAR) - 가까운 쪽(LOOK_NEAR) 차이 (경로가 어느 쪽으로 기울었는지)
- *        steer = Kp*e + Kh*head + Kd*de/dt   (-1 ~ +1, + 가 오른쪽)
+ *        e    = 차 가까운 쪽(-e 높이, 기본 화면 80%)에서 경로가 화면 중앙에서 벗어난 정도 (-1 왼쪽 ~ +1 오른쪽)
+ *               -> 차를 차로 중앙에 두는 항. (12-07 이전: 앞쪽 점들 평균 높이 = 더 먼 곳이라 코너를 일찍 돌았음)
+ *        head = 먼 쪽(-a 높이, 기본 50%) - 가까운 쪽(LOOK_NEAR) 차이 (경로가 어느 쪽으로 기울었는지 = 코너 예측)
+ *        I    = 직선 구간(|조향| 작고 양쪽 선이 보일 때)에서만 e 를 누적 -> 한쪽으로 계속 치우쳐 달리면 중앙으로 복귀
+ *        steer = Kp*e + Kh*head + Ki*I + Kd*de/dt   (-1 ~ +1, + 가 오른쪽)
  *   5. 속도: base * (1 - Ks*|steer|), 한쪽 선 모드/HOLD 에서 추가 감속
  *   6. RB_MSG_LANE_REQ 를 decision_service 로 전송
  *
  * 옵션
  *   -s 속도   기본 속도 0~255 (기본 0 = 바퀴 안 돌림, 안전)
- *   -p Kp  -k Kh  -d Kd  -g Ks   제어 계수 (기본 1.0 / 0.6 / 0.05 / 0.5)
+ *   -p Kp  -k Kh  -d Kd  -g Ks   제어 계수 (기본 1.0 / 0.3 / 0.05 / 0.5)
+ *   -i Ki     중앙 복귀 적분 계수 (기본 0.3, 0 = 끔)
+ *   -e 비율   중앙 오차 e 를 재는 높이 (화면 위 0 ~ 아래 1, 기본 0.80). 작을수록 멀리 봄 = 코너를 일찍 돎
+ *   -a 비율   코너 예측(head)의 먼 쪽 높이 (기본 0.50). 작을수록 멀리 봄
  *   -o 값     카메라가 정면에서 비뚤어진 만큼 e 보정 (-1~1, 기본 0)
  *   -S ms     경로를 놓쳤다가 한쪽 선으로 다시 잡을 때, 마지막 양쪽 선 확인 후 허용 시간 (기본 4000)
  *   -F 밝기   화면 아래쪽 평균 밝기가 이보다 밝으면 트랙 아님 (기본 150, 0~255)
  *   -T 모드   outer(기본) | inner | auto
  *   -l 파일   프레임마다 CSV 기록 (튜닝·재생 분석용)
+ *   -r 폴더   주행 영상 저장 (프레임번호.jpg, CSV 의 frame 과 같은 번호)   -R 장수  초당 저장 장수 (기본 10)
  *   -v        프레임마다 화면 출력
  */
 #include <math.h>
 #include <signal.h>
 #include "rb_ipc.h"
 #include "lane_preview.h"
+#include "lane_rec.h"
 
 #define LOOK_NEAR   0.85f    /* 화면 높이 비율: 가까운 쪽 */
-#define LOOK_FAR    0.45f    /* 먼 쪽 */
+#define FIT_FAR     0.45f    /* 경로 직선 맞추기에 쓰는 가장 먼 높이 */
+#define NEAR_BAND   0.70f    /* e: 이 높이보다 아래(차에 가까운) 띠들의 경로를 직접 평균 (2개 이상일 때) */
+#define I_LIMIT     0.3f     /* 적분 누적 한계 (기본 Ki 0.3 이면 조향 보정 최대 0.09) */
+#define I_STEER_MAX 0.35f    /* 조향이 이보다 작을 때(직선)만 적분 누적 */
 #define MIN_POINTS  3        /* 조향 계산에 필요한 경로 점 수 */
 #define MAX_POINTS  8        /* 앞쪽 구간 점이 모자랄 때 화면 아래쪽부터 이만큼 사용 */
 #define HOLD_MS     300
@@ -57,8 +67,10 @@ static const char *mode_name[] = { "NONE", "PAIR", "EST", "YELLOW", "WHITE", "HO
 
 static int   opt_speed = 0, opt_verbose;
 static int   opt_single_ms = 4000, opt_floor_max = 150;
-static float opt_kp = 1.0f, opt_kh = 0.6f, opt_kd = 0.05f, opt_ks = 0.5f, opt_offset = 0;
-static const char *opt_log;
+static float opt_kp = 1.0f, opt_kh = 0.3f, opt_kd = 0.05f, opt_ks = 0.5f, opt_offset = 0, opt_ki = 0.3f;
+static float opt_look_e = 0.80f, opt_look_far = 0.50f;
+static const char *opt_log, *opt_rec;
+static int   opt_rec_fps = 10;
 static volatile sig_atomic_t quit;
 static void on_signal(int s) { quit = s; }
 
@@ -191,7 +203,7 @@ static int fit_path(const lane_result_t *r, const float c[LANE_BANDS], int h,
     int use[LANE_BANDS], n = 0;
     for (int b = 0; b < LANE_BANDS; b++) {
         float y = r->band_y[b];
-        if (isfinite(c[b]) && y <= h * LOOK_NEAR + 1 && y >= h * LOOK_FAR - 1) use[n++] = b;
+        if (isfinite(c[b]) && y <= h * LOOK_NEAR + 1 && y >= h * FIT_FAR - 1) use[n++] = b;
     }
     if (n < MIN_POINTS) {
         n = 0;
@@ -215,7 +227,7 @@ static int fit_path(const lane_result_t *r, const float c[LANE_BANDS], int h,
 int main(int argc, char *argv[])
 {
     int opt, opt_auto = 0;
-    while ((opt = getopt(argc, argv, "s:p:k:d:g:o:S:F:l:vT:")) != -1) {
+    while ((opt = getopt(argc, argv, "s:p:k:d:g:o:S:F:l:vT:i:e:a:r:R:")) != -1) {
         switch (opt) {
         case 'T':
             if (!strcmp(optarg, "inner")) lane = LANE_INNER;
@@ -232,12 +244,20 @@ int main(int argc, char *argv[])
         case 'F': opt_floor_max = atoi(optarg); break;
         case 'l': opt_log = optarg; break;
         case 'v': opt_verbose = 1; break;
+        case 'i': opt_ki = (float)atof(optarg); break;
+        case 'e': opt_look_e = (float)atof(optarg); break;
+        case 'a': opt_look_far = (float)atof(optarg); break;
+        case 'r': opt_rec = optarg; break;
+        case 'R': opt_rec_fps = atoi(optarg); break;
         default:
             fprintf(stderr, "사용법: %s [-s 속도] [-p Kp] [-k Kh] [-d Kd] [-g Ks] [-o 중앙보정] "
-                            "[-S 한쪽선ms] [-F 바닥밝기] [-T outer|inner|auto] [-l 기록.csv] [-v]\n", argv[0]);
+                            "[-S 한쪽선ms] [-F 바닥밝기] [-T outer|inner|auto] [-l 기록.csv] [-v]\n"
+                            "       [-i Ki] [-e e높이] [-a 먼쪽높이] [-r 영상폴더] [-R 초당장수]\n", argv[0]);
             return 1;
         }
     }
+    if (opt_look_e < 0.3f || opt_look_e > 0.98f) opt_look_e = 0.80f;
+    if (opt_look_far < 0.2f || opt_look_far > opt_look_e - 0.1f) opt_look_far = 0.50f;
     rb_set_self(RB_PRIO_LANE, "main");
     signal(SIGINT, on_signal);
     signal(SIGTERM, on_signal);
@@ -272,16 +292,19 @@ int main(int argc, char *argv[])
         for (int b = 0; b < LANE_BANDS; b++) fprintf(log, ",y%d", b);
         for (int b = 0; b < LANE_BANDS; b++) fprintf(log, ",w%d", b);
         for (int b = 0; b < LANE_BANDS; b++) fprintf(log, ",c%d", b);
-        fprintf(log, "\n");
+        fprintf(log, ",integ\n");
     }
-    fprintf(stderr, "[lane] 시작: %dx%d, 차로 %s%s, speed=%d Kp=%.2f Kh=%.2f Kd=%.2f Ks=%.2f, 한쪽선 %dms, 바닥밝기<=%d%s%s\n",
-            W, H, lane_name[lane], opt_auto ? " (자동 전환)" : "", opt_speed, opt_kp, opt_kh, opt_kd, opt_ks,
-            opt_single_ms, opt_floor_max, log ? ", 기록 " : "", log ? opt_log : "");
+    fprintf(stderr, "[lane] 시작: %dx%d, 차로 %s%s, speed=%d Kp=%.2f Kh=%.2f Ki=%.2f Kd=%.2f Ks=%.2f, e높이 %.2f 먼쪽 %.2f, "
+                    "중앙보정 %+.3f, 한쪽선 %dms, 바닥밝기<=%d%s%s\n",
+            W, H, lane_name[lane], opt_auto ? " (자동 전환)" : "", opt_speed, opt_kp, opt_kh, opt_ki, opt_kd, opt_ks,
+            opt_look_e, opt_look_far, opt_offset, opt_single_ms, opt_floor_max, log ? ", 기록 " : "", log ? opt_log : "");
+    if (opt_rec)
+        lane_rec_start(opt_rec, opt_rec_fps);
     int vote_lane = -1, vote_n = 0, switch_grace = 0;
 
     uint32_t seq = 0, last_frame = UINT32_MAX;
     uint64_t t0 = 0, last_good_ns = 0, last_pair_ns = 0, prev_stamp = 0;
-    float prev_e = 0, last_steer = 0, prev_mid_x = W * 0.5f;
+    float prev_e = 0, last_steer = 0, prev_mid_x = W * 0.5f, integ = 0;
     int last_err = 0, last_mode = -1, have_prev_e = 0;
     unsigned mode_count[6] = { 0 };
 
@@ -346,17 +369,37 @@ int main(int argc, char *argv[])
         if (mode != M_NONE && n >= MIN_POINTS) {
             float x_mid  = a + bb * ym;
             float x_near = a + bb * H * LOOK_NEAR;
-            float x_far  = a + bb * H * LOOK_FAR;
+            float x_far  = a + bb * H * opt_look_far;
+            /* 중앙 오차를 재는 위치
+             *   - 차 가까운 띠들(NEAR_BAND 아래)에 경로 점이 2개 이상이면 그 평균 (곡선에서도 정확)
+             *   - 아니면 맞춘 직선의 -e 높이 값. 단 경로 점이 그 높이까지 내려오지 않으면(코너에서 선이 화면 옆으로
+             *     나감) 직선을 아래로 늘리지 않고 실제 점이 있는 가장 가까운 높이에서 잰다 (늘리면 곡선에서 크게 틀림) */
+            float y_low = 0, sx_e = 0;
+            int nx_e = 0;
+            for (int b = 0; b < LANE_BANDS; b++) {
+                if (!isfinite(c[b])) continue;
+                if (r.band_y[b] > y_low) y_low = r.band_y[b];
+                if (r.band_y[b] >= H * NEAR_BAND) { sx_e += c[b]; nx_e++; }
+            }
+            float y_e = H * opt_look_e;
+            if (y_e > y_low) y_e = y_low;
+            float x_e = nx_e >= 2 ? sx_e / nx_e : a + bb * y_e;
             /* 한쪽 선 모드에서 경로가 갑자기 튀면 (다른 선을 잘못 잡은 것) 버림 */
             if ((mode == M_YELLOW || mode == M_WHITE) && last_good_ns && !switch_grace &&
                 fabsf(x_mid - prev_mid_x) > W * JUMP_MAX) {
                 mode = M_NONE;
             } else {
-                e    = (x_mid - W * 0.5f) / (W * 0.5f) - opt_offset;
+                e    = (x_e - W * 0.5f) / (W * 0.5f) - opt_offset;
                 head = (x_far - x_near) / (W * 0.5f);
                 float dt = prev_stamp ? (m.stamp_ns - prev_stamp) / 1e9f : 0;
+                if (dt > 0.2f) dt = 0.2f;
                 float de = (have_prev_e && dt > 0) ? (e - prev_e) / dt : 0;
-                steer = opt_kp * e + opt_kh * head + opt_kd * de;
+                /* 중앙 복귀 적분: 직선(조향 작음)이고 양쪽 선 기준 경로일 때만 누적, 코너에서는 그대로 유지 */
+                if (opt_ki > 0 && (mode == M_PAIR || mode == M_EST) && fabsf(last_steer) < I_STEER_MAX) {
+                    integ += e * dt;
+                    integ = integ > I_LIMIT ? I_LIMIT : integ < -I_LIMIT ? -I_LIMIT : integ;
+                }
+                steer = opt_kp * e + opt_kh * head + opt_ki * integ + opt_kd * de;
                 steer = steer > 1 ? 1 : steer < -1 ? -1 : steer;
                 prev_e = e; have_prev_e = 1;
                 prev_mid_x = x_mid;
@@ -373,8 +416,10 @@ int main(int argc, char *argv[])
             steer = last_steer;
             conf = 0.1f;
         }
-        if (mode == M_NONE)
+        if (mode == M_NONE) {
             have_prev_e = 0;
+            integ *= 0.9f;                       /* 경로를 잃으면 적분은 서서히 비움 */
+        }
         prev_stamp = m.stamp_ns;
 
         float sp = opt_speed * (1.0f - opt_ks * fabsf(steer));
@@ -406,6 +451,7 @@ int main(int argc, char *argv[])
             }
         }
 
+        lane_rec_offer(img, W, H, (int)m.stride, m.frame_no, m.stamp_ns);
         float proc_ms = (rb_now_ns() - tp) / 1e6f;
         mode_count[mode]++;
         if (mode != last_mode) {
@@ -428,7 +474,7 @@ int main(int argc, char *argv[])
                     float v = (r.bands_ok || k == 2) ? arr[k][b] : NAN;
                     if (isfinite(v)) fprintf(log, ",%.1f", v); else fprintf(log, ",");
                 }
-            fprintf(log, "\n");
+            fprintf(log, ",%.4f\n", integ);
             if (m.frame_no % 30 == 0) fflush(log);
         }
     }
@@ -436,5 +482,6 @@ int main(int argc, char *argv[])
             mode_count[M_PAIR], mode_count[M_EST], mode_count[M_YELLOW],
             mode_count[M_WHITE], mode_count[M_HOLD], mode_count[M_NONE]);
     if (log) fclose(log);
+    lane_rec_stop();
     return 0;
 }

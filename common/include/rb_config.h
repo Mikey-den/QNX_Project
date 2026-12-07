@@ -26,6 +26,7 @@
 /* missions */
 #define RB_PRIO_OBSTACLE           26   /* 정지는 차선보다 급함 */
 #define RB_PRIO_LANE               20
+#define RB_PRIO_LANE_REC           10   /* 주행 영상 저장 (JPEG 인코딩 + 파일 쓰기, 가장 낮게) */
 
 /* camera_service */
 #define RB_PRIO_CAMERA_MAIN        18   /* 프레임 변환 + 공유메모리 쓰기 + 펄스 */

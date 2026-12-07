@@ -7,7 +7,13 @@
 #
 # 설정은 실행할 때 앞에 붙여서 바꾼다. 예)  SPEED=60 LINES=3 ./run_track.sh
 #   SPEED   기본 속도 0~255                  (기본 70)
-#   KP KH KD KS  조향 계수                   (기본 1.0 0.6 0.05 0.5)
+#   KP KH KD KS  조향 계수                   (기본 1.0 0.3 0.05 0.5)
+#   KI      중앙 복귀(직선에서 한쪽으로 치우치면 서서히 중앙으로) (기본 0.3, 0=끔)
+#   LOOKE   중앙 오차를 재는 화면 높이 0~1 (기본 0.80, 작을수록 멀리 봄 = 코너를 일찍 돎)
+#   LOOKF   코너 예측(head) 먼 쪽 높이   (기본 0.50, 작을수록 멀리 봄)
+#   OFFSET  카메라 중앙 보정 -1~1        (기본 camera.conf 값 또는 0. +면 경로를 왼쪽으로 = 차가 왼쪽으로)
+#   TILT PAN  카메라 서보 각도             (기본 camera.conf 값 또는 130 82. 대시보드에서 맞추고 '저장')
+#   REC     주행 영상 저장 초당 장수, 0=안 함 (기본 10, logs/runNN/frames/*.jpg)
 #   LINES   도착으로 볼 정지선 수, 0=멈추지 않고 계속 주행 (기본 0: 대회에서 정지선 정지 불필요)
 #   MINRUN  최소 주행 시간(초)               (기본 20)
 #   OBS     1=장애물 판단 켬, 0=끔(차선만 시험) (기본 1)
@@ -19,7 +25,17 @@
 
 cd "$(dirname "$0")" || exit 1
 
-SPEED=${SPEED:-70}; KP=${KP:-1.0}; KH=${KH:-0.6}; KD=${KD:-0.05}; KS=${KS:-0.5}
+# 카메라 각도·중앙 보정 고정값 (대시보드 '카메라 각도 저장' 버튼이 만드는 파일: TILT= PAN= OFFSET=)
+CAM_TILT=130; CAM_PAN=82; CAM_OFFSET=0
+if [ -f camera.conf ]; then
+    T=$(sed -n 's/^TILT=\([0-9]*\).*//p' camera.conf); [ -n "$T" ] && CAM_TILT=$T
+    P=$(sed -n 's/^PAN=\([0-9]*\).*//p' camera.conf);  [ -n "$P" ] && CAM_PAN=$P
+    O=$(sed -n 's/^OFFSET=\([-+0-9.]*\).*//p' camera.conf); [ -n "$O" ] && CAM_OFFSET=$O
+fi
+TILT=${TILT:-$CAM_TILT}; PAN=${PAN:-$CAM_PAN}; OFFSET=${OFFSET:-$CAM_OFFSET}
+
+SPEED=${SPEED:-70}; KP=${KP:-1.0}; KH=${KH:-0.3}; KD=${KD:-0.05}; KS=${KS:-0.5}
+KI=${KI:-0.3}; LOOKE=${LOOKE:-0.80}; LOOKF=${LOOKF:-0.50}; REC=${REC:-10}
 LINES=${LINES:-0}; MINRUN=${MINRUN:-20}; OBS=${OBS:-1}; STOPCM=${STOPCM:-25}; RELCM=${RELCM:-35}
 MINPWM=${MINPWM:-0}; TRIM=${TRIM:-1.0,1.0}; FLOOR=${FLOOR:-150}; LANE=${LANE:-outer}
 
@@ -41,15 +57,16 @@ N=$(ls -d logs/run* 2>/dev/null | wc -l)
 RUN=run$(printf %02d $((N + 1)))
 LOG=logs/$RUN
 mkdir -p "$LOG"
-echo "== 설정: SPEED=$SPEED KP=$KP KH=$KH KD=$KD KS=$KS LINES=$LINES MINRUN=$MINRUN OBS=$OBS STOP/REL=$STOPCM/$RELCM MINPWM=$MINPWM TRIM=$TRIM LANE=$LANE"
+SET="SPEED=$SPEED KP=$KP KH=$KH KI=$KI KD=$KD KS=$KS LOOKE=$LOOKE LOOKF=$LOOKF OFFSET=$OFFSET TILT=$TILT PAN=$PAN LINES=$LINES MINRUN=$MINRUN OBS=$OBS STOPCM=$STOPCM RELCM=$RELCM MINPWM=$MINPWM TRIM=$TRIM FLOOR=$FLOOR LANE=$LANE REC=$REC"
+echo "== 설정: $SET"
 echo "== 기록 폴더: ~/rb/$LOG"
-echo "SPEED=$SPEED KP=$KP KH=$KH KD=$KD KS=$KS LINES=$LINES MINRUN=$MINRUN OBS=$OBS STOPCM=$STOPCM RELCM=$RELCM MINPWM=$MINPWM TRIM=$TRIM FLOOR=$FLOOR LANE=$LANE" > "$LOG/settings.txt"
+echo "$SET" > "$LOG/settings.txt"
 rm -f logs/latest; ln -s "$RUN" logs/latest 2>/dev/null
 
 DEC_OPT="-L $LINES -T $MINRUN"
 [ "$OBS" = "0" ] && DEC_OPT="$DEC_OPT -O"
 
-./control_service_g -m "$MINPWM" -t "$TRIM" > "$LOG/control.log" 2>&1 &
+./control_service_g -m "$MINPWM" -t "$TRIM" -c "$TILT,$PAN" > "$LOG/control.log" 2>&1 &
 ./sensor_service_g  > "$LOG/sensor.log" 2>&1 &
 ./camera_service_g  > "$LOG/camera.log" 2>&1 &
 ./decision_service_g $DEC_OPT > "$LOG/decision.log" 2>&1 &
@@ -57,7 +74,9 @@ sleep 2
 if [ "$OBS" != "0" ]; then
     ./obstacle_mission_g -s "$STOPCM" -r "$RELCM" > "$LOG/obstacle.log" 2>&1 &
 fi
-./lane_mission_g -s "$SPEED" -p "$KP" -k "$KH" -d "$KD" -g "$KS" -F "$FLOOR" -T "$LANE" -l "$LOG/lane.csv" > "$LOG/lane.log" 2>&1 &
+REC_OPT=""
+[ "$REC" != "0" ] && REC_OPT="-r $LOG/frames -R $REC"
+./lane_mission_g -s "$SPEED" -p "$KP" -k "$KH" -i "$KI" -d "$KD" -g "$KS" -e "$LOOKE" -a "$LOOKF" -o "$OFFSET"     -F "$FLOOR" -T "$LANE" -l "$LOG/lane.csv" $REC_OPT > "$LOG/lane.log" 2>&1 &
 sleep 2
 
 echo "== 상태 (IDLE 이면 정상. 차는 아직 안 움직임)"
