@@ -6,11 +6,14 @@
 #   ./stop_track.sh                       <- 전부 끄기
 #
 # 설정은 실행할 때 앞에 붙여서 바꾼다. 예)  SPEED=60 LINES=3 ./run_track.sh
-#   SPEED   기본 속도 0~255                  (기본 70)
-#   KP KH KD KS  조향 계수                   (기본 1.0 0.3 0.05 0.5)
+#   SPEED   기본 속도 0~255                  (기본 65, 12-07 run11: 50 은 코너에서 오히려 실패, run28: 코너에서 거의 멈춰 70 으로)
+#   KP KH KD KS  조향 계수                   (기본 1.0 0.8 0.05 0.4, KS = 조향만큼 감속)  ← 12-07 run08: 0.3 은 코너에서 늦어 바깥선까지 감
 #   KI      중앙 복귀(직선에서 한쪽으로 치우치면 서서히 중앙으로) (기본 0.3, 0=끔)
-#   LOOKE   중앙 오차를 재는 화면 높이 0~1 (기본 0.80, 작을수록 멀리 봄 = 코너를 일찍 돎)
-#   LOOKF   코너 예측(head) 먼 쪽 높이   (기본 0.50, 작을수록 멀리 봄)
+#   LOOKE   중앙 오차를 재는 화면 높이 0~1 (기본 0.65, 작을수록 멀리 봄 = 코너를 일찍 돎)
+#   LOOKF   코너 예측(head) 먼 쪽 높이   (기본 0.40, 작을수록 멀리 봄)
+#   HDZ     코너 무시폭                  (기본 0.25, 클수록 코너를 늦게 꺾기 시작. 0.05 단위로 조절)
+#   CDELAY  코너 진입 지연 ms            (기본 150, 코너가 보인 뒤 이만큼 직진하다 꺾음. 50 단위로 조절)
+#   SMAX    최대 조향 0~1                (기본 0.55, 1 이면 안쪽 바퀴가 멈춰 제자리 회전. 클수록 급하게 꺾음. 차선에서 많이 벗어나면 1.0 까지 자동으로 풂)
 #   OFFSET  카메라 중앙 보정 -1~1        (기본 camera.conf 값 또는 0. +면 경로를 왼쪽으로 = 차가 왼쪽으로)
 #   TILT PAN  카메라 서보 각도             (기본 camera.conf 값 또는 130 82. 대시보드에서 맞추고 '저장')
 #   REC     주행 영상 저장 초당 장수, 0=안 함 (기본 10, logs/runNN/frames/*.jpg)
@@ -28,14 +31,15 @@ cd "$(dirname "$0")" || exit 1
 # 카메라 각도·중앙 보정 고정값 (대시보드 '카메라 각도 저장' 버튼이 만드는 파일: TILT= PAN= OFFSET=)
 CAM_TILT=130; CAM_PAN=82; CAM_OFFSET=0
 if [ -f camera.conf ]; then
-    T=$(sed -n 's/^TILT=\([0-9]*\).*//p' camera.conf); [ -n "$T" ] && CAM_TILT=$T
-    P=$(sed -n 's/^PAN=\([0-9]*\).*//p' camera.conf);  [ -n "$P" ] && CAM_PAN=$P
-    O=$(sed -n 's/^OFFSET=\([-+0-9.]*\).*//p' camera.conf); [ -n "$O" ] && CAM_OFFSET=$O
+    # 숫자가 아니면 무시 (12-07 버그: 잘못 읽어 control_service 가 기본 각도로 돌아갔음)
+    T=$(sed -n 's/^TILT=//p' camera.conf | head -1);   case "$T" in ''|*[!0-9]*) ;; *) CAM_TILT=$T ;; esac
+    P=$(sed -n 's/^PAN=//p' camera.conf | head -1);    case "$P" in ''|*[!0-9]*) ;; *) CAM_PAN=$P ;; esac
+    O=$(sed -n 's/^OFFSET=//p' camera.conf | head -1); case "$O" in ''|*[!-+0-9.]*) ;; *) CAM_OFFSET=$O ;; esac
 fi
 TILT=${TILT:-$CAM_TILT}; PAN=${PAN:-$CAM_PAN}; OFFSET=${OFFSET:-$CAM_OFFSET}
 
-SPEED=${SPEED:-70}; KP=${KP:-1.0}; KH=${KH:-0.3}; KD=${KD:-0.05}; KS=${KS:-0.5}
-KI=${KI:-0.3}; LOOKE=${LOOKE:-0.80}; LOOKF=${LOOKF:-0.50}; REC=${REC:-10}
+SPEED=${SPEED:-65}; KP=${KP:-1.0}; KH=${KH:-0.8}; KD=${KD:-0.05}; KS=${KS:-0.4}
+KI=${KI:-0.3}; LOOKE=${LOOKE:-0.65}; LOOKF=${LOOKF:-0.40}; HDZ=${HDZ:-0.25}; CDELAY=${CDELAY:-150}; SMAX=${SMAX:-0.55}; REC=${REC:-10}
 LINES=${LINES:-0}; MINRUN=${MINRUN:-20}; OBS=${OBS:-1}; STOPCM=${STOPCM:-25}; RELCM=${RELCM:-35}
 MINPWM=${MINPWM:-0}; TRIM=${TRIM:-1.0,1.0}; FLOOR=${FLOOR:-150}; LANE=${LANE:-outer}
 
@@ -57,7 +61,7 @@ N=$(ls -d logs/run* 2>/dev/null | wc -l)
 RUN=run$(printf %02d $((N + 1)))
 LOG=logs/$RUN
 mkdir -p "$LOG"
-SET="SPEED=$SPEED KP=$KP KH=$KH KI=$KI KD=$KD KS=$KS LOOKE=$LOOKE LOOKF=$LOOKF OFFSET=$OFFSET TILT=$TILT PAN=$PAN LINES=$LINES MINRUN=$MINRUN OBS=$OBS STOPCM=$STOPCM RELCM=$RELCM MINPWM=$MINPWM TRIM=$TRIM FLOOR=$FLOOR LANE=$LANE REC=$REC"
+SET="SPEED=$SPEED KP=$KP KH=$KH KI=$KI KD=$KD KS=$KS LOOKE=$LOOKE LOOKF=$LOOKF HDZ=$HDZ CDELAY=$CDELAY SMAX=$SMAX OFFSET=$OFFSET TILT=$TILT PAN=$PAN LINES=$LINES MINRUN=$MINRUN OBS=$OBS STOPCM=$STOPCM RELCM=$RELCM MINPWM=$MINPWM TRIM=$TRIM FLOOR=$FLOOR LANE=$LANE REC=$REC"
 echo "== 설정: $SET"
 echo "== 기록 폴더: ~/rb/$LOG"
 echo "$SET" > "$LOG/settings.txt"
@@ -76,7 +80,7 @@ if [ "$OBS" != "0" ]; then
 fi
 REC_OPT=""
 [ "$REC" != "0" ] && REC_OPT="-r $LOG/frames -R $REC"
-./lane_mission_g -s "$SPEED" -p "$KP" -k "$KH" -i "$KI" -d "$KD" -g "$KS" -e "$LOOKE" -a "$LOOKF" -o "$OFFSET"     -F "$FLOOR" -T "$LANE" -l "$LOG/lane.csv" $REC_OPT > "$LOG/lane.log" 2>&1 &
+./lane_mission_g -s "$SPEED" -p "$KP" -k "$KH" -i "$KI" -d "$KD" -g "$KS" -e "$LOOKE" -a "$LOOKF" -z "$HDZ" -c "$CDELAY" -x "$SMAX" -o "$OFFSET"     -F "$FLOOR" -T "$LANE" -l "$LOG/lane.csv" $REC_OPT > "$LOG/lane.log" 2>&1 &
 sleep 2
 
 echo "== 상태 (IDLE 이면 정상. 차는 아직 안 움직임)"

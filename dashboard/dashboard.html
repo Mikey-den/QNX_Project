@@ -205,7 +205,7 @@ kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width
           <dt>차선 / 장애물</dt><dd id="aSense">--</dd>
         </dl>
         <div class="aset">
-          <label>속도 <input type="number" id="aSpeed" min="0" max="255" value="70"></label>
+          <label>속도 <input type="number" id="aSpeed" min="0" max="255" value="65"></label>
           <label title="0 = 정지선에서 멈추지 않음 (기본)">도착 정지선 수 <input type="number" id="aLines" min="0" max="20" value="0"></label>
           <label><input type="checkbox" id="aObs" checked> 장애물 판단</label>
         </div>
@@ -363,6 +363,9 @@ $("camRevert").addEventListener("click", () => {
   send({ cmd: "servo", id: 2, angle: camSavedV.pan });
 });
 function autoStop() { send({ cmd: "auto_stop" }); }
+/* 속도는 새로고침해도 마지막에 쓴 값 유지 (12-07: 새로고침 때 기본값으로 돌아가 60 대신 70 으로 달림) */
+try { const sv = localStorage.getItem("aSpeed"); if (sv !== null && sv !== "") $("aSpeed").value = sv; } catch (e) {}
+$("aSpeed").addEventListener("change", () => { try { localStorage.setItem("aSpeed", $("aSpeed").value); } catch (e) {} });
 $("aStack").addEventListener("click", () => send({ cmd: "stack_start", speed: +$("aSpeed").value,
                                                      lines: +$("aLines").value, obs: $("aObs").checked }));
 $("aStart").addEventListener("click", () => send({ cmd: "auto_start" }));

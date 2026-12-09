@@ -102,8 +102,12 @@ git push origin feature/lane
 
 ## 관련 문서
 
+> **이어서 작업하는 사람·AI 에이전트는 [AGENTS.md](AGENTS.md) 부터** 읽으세요 (현재 상태, 작업 순서, 주의사항).
+
 | 문서 | 내용 |
 |---|---|
+| [AGENTS.md](AGENTS.md) | **인수인계: 현재 상태·작업 루프·다음 할 일 (2026-12-09)** |
+| [TRACK_RUN.md](TRACK_RUN.md) | 트랙 현장 절차, 설정값, 주행별 튜닝 기록 |
 | [진행 상황](https://github.com/hs-lim67/QNX_project/blob/feature/platform/PROGRESS.md) | 완료 항목과 담당별 다음 작업 |
 | [아키텍처 상세](https://github.com/hs-lim67/QNX_project/blob/feature/platform/ARCHITECTURE.md) | IPC, 우선순위, 빌드·실행·시험 방법 |
 | [대시보드 안내](dashboard/README.md) | GUI 사용법과 하드웨어 확인 방법 |

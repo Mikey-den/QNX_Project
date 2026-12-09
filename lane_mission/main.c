@@ -38,6 +38,10 @@
  *   -i Ki     중앙 복귀 적분 계수 (기본 0.3, 0 = 끔)
  *   -e 비율   중앙 오차 e 를 재는 높이 (화면 위 0 ~ 아래 1, 기본 0.80). 작을수록 멀리 봄 = 코너를 일찍 돎
  *   -a 비율   코너 예측(head)의 먼 쪽 높이 (기본 0.50). 작을수록 멀리 봄
+ *   -z 값     코너 예측(head)이 이 값 이하면 무시 (기본 0.25). 클수록 코너를 늦게 꺾기 시작
+ *   -c ms     코너 진입 지연: |head| 가 0.5 에 닿은 뒤 이만큼 코너 예측을 안 씀 (기본 150, 0 = 끔)
+ *   -x 값     최대 조향 SMAX (기본 0.55). 경로가 많이 벗어나면(|e| 0.2 -> 0.5) 1.0 까지 자동으로 풂
+ *   ※ 실제 트랙 값은 tools/track/run_track.sh 기본값이 넘겨준다 (여기 기본값과 다를 수 있음)
  *   -o 값     카메라가 정면에서 비뚤어진 만큼 e 보정 (-1~1, 기본 0)
  *   -S ms     경로를 놓쳤다가 한쪽 선으로 다시 잡을 때, 마지막 양쪽 선 확인 후 허용 시간 (기본 4000)
  *   -F 밝기   화면 아래쪽 평균 밝기가 이보다 밝으면 트랙 아님 (기본 150, 0~255)
@@ -54,12 +58,37 @@
 
 #define LOOK_NEAR   0.85f    /* 화면 높이 비율: 가까운 쪽 */
 #define FIT_FAR     0.45f    /* 경로 직선 맞추기에 쓰는 가장 먼 높이 */
+#define FIT_FAR_ONE 0.37f    /* 노란선을 잃은 코너(EST/한쪽 선)에서는 더 멀리까지 맞춰 코너를 일찍 꺾음 (run09: 0.30, run12 에서 조금 이르다 -> 0.37) */
 #define NEAR_BAND   0.70f    /* e: 이 높이보다 아래(차에 가까운) 띠들의 경로를 직접 평균 (2개 이상일 때) */
 #define I_LIMIT     0.3f     /* 적분 누적 한계 (기본 Ki 0.3 이면 조향 보정 최대 0.09) */
 #define I_STEER_MAX 0.35f    /* 조향이 이보다 작을 때(직선)만 적분 누적 */
 #define MIN_POINTS  3        /* 조향 계산에 필요한 경로 점 수 */
 #define MAX_POINTS  8        /* 앞쪽 구간 점이 모자랄 때 화면 아래쪽부터 이만큼 사용 */
 #define HOLD_MS     300
+#define MOTION_MIN  1.0f     /* 경로 점의 프레임간 평균 이동(px, 지수평균)이 이보다 작으면 정지 중으로 봄 */
+#define I_HEAD_MAX  0.15f    /* 코너 예측(head)이 이보다 크면 (코너·코너 직후) 적분 안 쌓음 */
+/* 코너 늦게 진입·확 꺾기 (12-07 run15, run19):
+ *   head_eff = sign(head) * max(0, |head| - HEAD_DZ) * (HEAD_A + HEAD_B*|head|)
+ *   |head| 0.25 이하는 무시 (코너 초입에 미리 꺾지 않음, run19: 0.5초쯤 일찍 들어가 안쪽 노란선을 넘음)
+ *   |head| 0.5 -> 0.35,  0.8 -> 1.07,  1.0 -> 1.73 (급하게 휘면 바로 끝까지 꺾음) */
+#define HEAD_DZ     0.25f    /* 기본값, -z 로 바꿈 */
+#define HEAD_A      0.5f
+#define HEAD_B      1.8f
+#define STEER_RELEASE 0.05f  /* 흰선만 보고 코너 도는 중엔 조향을 프레임당 이만큼만 풀어줌 (코너 끝까지 꺾음 유지) */
+#define STEER_SLEW  2.0f     /* 조향 변화 한계 (초당). 0 -> 0.55 에 0.28초 (run33: 2.5 -> 2.0) */
+/* 흰선만 보이는데 그 선이 화면 위쪽(FAR_ONLY_Y 위)에만 있으면 head 를 FAR_HEAD_MAX 까지만 믿음 (12-07 run20):
+ * 멀리 가로로 누운 선은 원근 때문에 기울기가 크게 나와 코너를 실제보다 급하게 봄 -> 끝까지 1.3초 꺾어 안쪽 차로로 넘어감.
+ * 선이 화면 아래까지 보이던 두 번째 코너는 head 0.3~0.78 로 -0.6~-0.7 꾸준히 꺾어 잘 돎 -> 같은 세기로 맞춤 */
+#define FAR_ONLY_Y   0.70f
+#define FAR_HEAD_MAX 0.75f
+/* 코너 진입 지연 (12-07 run27, 탑뷰 영상): 노란선이 빠지고 바깥 흰선 곡선이 보이는 순간 바로 꺾어
+ * 코너 4개 모두 안쪽 노란 곡선을 밟고 돎. |head| 가 CORNER_TRIG 에 닿은(크게 꺾기 시작할) 뒤 -c ms 동안은
+ * 코너 예측을 안 씀 (직선 조향 유지) -> 그만큼 바깥으로 더 가서 꺾음.
+ * 무시폭 아래로 CORNER_REARM_MS 동안 있어야 다음 코너로 봄 (코너 도중에 다시 멈칫하지 않게) */
+#define CORNER_DELAY_MS 150      /* 기본값, -c 로 바꿈 (0 = 끔). run30/31: 앞으로 가며 도는 방식에선 300 이면 늦어 바깥선으로 감, run33: 0 이면 코너 꼭짓점에서 노란선 밟음 */
+#define CORNER_TRIG     0.5f
+#define CORNER_WAIT_MS  1000
+#define CORNER_REARM_MS 500
 #define JUMP_MAX    0.30f    /* 한쪽 선 모드에서 직전 목표보다 이만큼(화면 폭 비율) 넘게 튀면 버림 */
 
 enum { M_NONE, M_PAIR, M_EST, M_YELLOW, M_WHITE, M_HOLD };
@@ -68,9 +97,9 @@ static const char *mode_name[] = { "NONE", "PAIR", "EST", "YELLOW", "WHITE", "HO
 static int   opt_speed = 0, opt_verbose;
 static int   opt_single_ms = 4000, opt_floor_max = 150;
 static float opt_kp = 1.0f, opt_kh = 0.3f, opt_kd = 0.05f, opt_ks = 0.5f, opt_offset = 0, opt_ki = 0.3f;
-static float opt_look_e = 0.80f, opt_look_far = 0.50f;
+static float opt_look_e = 0.80f, opt_look_far = 0.50f, opt_head_dz = HEAD_DZ, opt_smax = 0.55f;
 static const char *opt_log, *opt_rec;
-static int   opt_rec_fps = 10;
+static int   opt_rec_fps = 10, opt_corner_ms = CORNER_DELAY_MS;
 static volatile sig_atomic_t quit;
 static void on_signal(int s) { quit = s; }
 
@@ -85,15 +114,52 @@ static int lane = LANE_OUTER;      /* 지금 따라가는 차로 */
 /* ---------------- 차로폭 모델: 폭(y) = wa + wb*y (픽셀), 차로마다 따로 ---------------- */
 static float wa[2], wb[2];
 static int   learned[2];
-
-static float width_at(float y, int w)
-{
-    float d = wa[lane] + wb[lane] * y;
-    return d < w * 0.12f ? w * 0.12f : d > w * 1.6f ? w * 1.6f : d;
-}
+static int   img_h = 360;
 
 /* 노란선 기준 반대쪽 경계까지의 방향: 바깥 차로면 흰선이 오른쪽(+), 안쪽 차로면 왼쪽(-) */
 static float side(void) { return lane == LANE_OUTER ? 1.0f : -1.0f; }
+
+/* 높이 y 에서 차로폭으로 인정할 최소값 (픽셀).
+ * 12-07 실트랙 측정(카메라 상하 128~130°): 차로폭/화면폭 = 0.68(y=0.23H) 0.79(0.39H) 0.94(0.56H),
+ * 그보다 아래는 차로가 화면보다 넓어 양쪽 선이 함께 안 보임.
+ * 바닥 반사광을 흰선으로 잡았을 때는 0.3~0.4 로 좁게 나왔고, 그 폭으로 노란선 + 폭/2 를 따라가서
+ * 차가 노란선에 붙어 달리고 코너를 안쪽으로 파고들었다 -> 실측의 약 절반보다 좁은 쌍은 차로로 보지 않음 */
+static float min_width(float y, int w) { return w * (0.25f + 0.45f * y / img_h); }
+
+static float width_at(float y, int w)
+{
+    float d = wa[lane] + wb[lane] * y, lo = min_width(y, w);
+    return d < lo ? lo : d > w * 1.6f ? w * 1.6f : d;
+}
+
+/* 노란선 오검출 (12-07 run12): 어두운 바닥에서 카메라 색 잡음이 노란색으로 잡혀 화면 가운데에 점이 흩어짐.
+ * 진짜 선은 띠마다 x 가 조금씩 변하지만, 잡음은 띠마다 크게 튄다.
+ * 이웃 띠(2칸 이내) 사이 x 변화가 띠당 화면 폭 6% 를 넘는 쌍이 정상 쌍보다 많으면 (또는 2개 이상이고 절반 이상) 1 */
+static int yellow_erratic(const lane_result_t *r, int w)
+{
+    int good = 0, bad = 0, pb = -1;
+    for (int b = 0; b < LANE_BANDS; b++) {
+        if (!isfinite(r->yellow_x[b])) continue;
+        if (pb >= 0 && b - pb <= 2) {
+            if (fabsf(r->yellow_x[b] - r->yellow_x[pb]) / (b - pb) > w * 0.06f) bad++;
+            else good++;
+        }
+        pb = b;
+    }
+    return bad > good || (bad >= 2 && bad * 2 >= good);
+}
+
+/* A 검출기의 양쪽 선 쌍 중 너무 좁은(오검출) 띠가 더 많으면 1 */
+static int pairs_too_narrow(const lane_result_t *r, int w)
+{
+    int ok = 0, bad = 0;
+    for (int b = 0; b < LANE_BANDS; b++) {
+        float yl = r->yellow_x[b], xr = r->white_x[b];
+        if (!isfinite(yl) || !isfinite(xr)) continue;
+        if (side() * (xr - yl) < min_width(r->band_y[b], w)) bad++; else ok++;
+    }
+    return bad > ok;
+}
 
 static void learn_width(const lane_result_t *r, int w, int h)
 {
@@ -103,7 +169,7 @@ static void learn_width(const lane_result_t *r, int w, int h)
         float yl = r->yellow_x[b], xr = r->white_x[b], y = r->band_y[b];
         if (!isfinite(yl) || !isfinite(xr)) continue;
         float d = side() * (xr - yl);                       /* 지금 차로에서의 차로폭 (양수여야 정상) */
-        if (d < w * 0.15f || d > w * 0.96f) continue;      /* 흰선이 맞는 쪽에 있고 그럴듯한 폭만 */
+        if (d < min_width(y, w) || d > w * 1.3f) continue; /* 흰선이 맞는 쪽에 있고 그럴듯한 폭만 */
         sy += y; sd += d; syy += (double)y * y; syd += (double)y * d; n++;
         if (y < ymin) ymin = y;
         if (y > ymax) ymax = y;
@@ -161,12 +227,23 @@ static int floor_luma(const uint8_t *img, int w, int h, int stride)
 }
 
 /* ---------------- 띠별 목표 중앙 c[b] 와 mode ---------------- */
-static int build_path(const lane_result_t *r, int w, float c[LANE_BANDS])
+/* 직전 경로 직선 x = a + b*y 에서 후보 경로 점들까지의 평균 거리 (점 없으면 큰 값) */
+static float dist_to_line(const lane_result_t *r, const float cand[LANE_BANDS], const float line[2])
+{
+    float s = 0;
+    int n = 0;
+    for (int b = 0; b < LANE_BANDS; b++)
+        if (isfinite(cand[b])) { s += fabsf(cand[b] - (line[0] + line[1] * r->band_y[b])); n++; }
+    return n ? s / n : 1e9f;
+}
+
+/* prev_line: 직전 프레임(HOLD_MS 안)의 경로 직선 {a, b}, 없으면 NULL */
+static int build_path(const lane_result_t *r, int w, float c[LANE_BANDS], const float *prev_line)
 {
     for (int b = 0; b < LANE_BANDS; b++) c[b] = NAN;
     if (!r->bands_ok)
         return M_NONE;
-    if (r->valid) {
+    if (r->valid && !pairs_too_narrow(r, w)) {
         for (int b = 0; b < LANE_BANDS; b++) c[b] = r->center_x[b];
         return r->estimated ? M_EST : M_PAIR;
     }
@@ -187,6 +264,15 @@ static int build_path(const lane_result_t *r, int w, float c[LANE_BANDS])
     int mode = M_NONE;
     if (ny >= MIN_POINTS)      { pick = cy; mode = M_YELLOW; }
     else if (nw >= MIN_POINTS) { pick = cw; mode = M_WHITE; }
+    /* 둘 다 보이는데 노란선 경로만 직전 경로에서 크게 벗어나면 흰선을 따름 (12-07 run13 두 번째 코너:
+     * 바닥의 붉은 반사광이 가지런한 노란 점으로 잡혀 오른쪽으로 꺾음 -> 바깥 흰선을 넘어 정지) */
+    if (mode == M_YELLOW && nw >= MIN_POINTS && prev_line) {
+        float dy = dist_to_line(r, cy, prev_line), dw = dist_to_line(r, cw, prev_line);
+        if (dy > dw + w * 0.10f && dy > w * 0.15f) { pick = cw; mode = M_WHITE; }
+    }
+    /* 노란 점은 몇 개뿐인데 흰선은 길게 잘 보이면 흰선을 따름 (12-07 run41 두 번째 코너: 바깥으로 밀려 트랙 밖 바닥을
+     * 보자 타일 반사가 노란 점 5개로 잡히고 흰선 17~19점은 무시 -> 오른쪽으로 꺾어 트랙 이탈) */
+    if (mode == M_YELLOW && ny <= 6 && nw >= 9 && nw >= 3 * ny) { pick = cw; mode = M_WHITE; }
     if (!pick)
         return M_NONE;
     for (int b = 0; b < LANE_BANDS; b++)
@@ -197,13 +283,13 @@ static int build_path(const lane_result_t *r, int w, float c[LANE_BANDS])
 
 /* 경로 점들에 x = a + b*y 직선 맞추기. 앞쪽 구간 점이 모자라면 화면 아래(차에 가까운 쪽)부터.
  * 쓴 점 수와 그 점들의 평균 y 를 돌려준다 */
-static int fit_path(const lane_result_t *r, const float c[LANE_BANDS], int h,
+static int fit_path(const lane_result_t *r, const float c[LANE_BANDS], int h, float fit_far,
                     float *a, float *bb, float *ymean)
 {
     int use[LANE_BANDS], n = 0;
     for (int b = 0; b < LANE_BANDS; b++) {
         float y = r->band_y[b];
-        if (isfinite(c[b]) && y <= h * LOOK_NEAR + 1 && y >= h * FIT_FAR - 1) use[n++] = b;
+        if (isfinite(c[b]) && y <= h * LOOK_NEAR + 1 && y >= h * fit_far - 1) use[n++] = b;
     }
     if (n < MIN_POINTS) {
         n = 0;
@@ -227,7 +313,7 @@ static int fit_path(const lane_result_t *r, const float c[LANE_BANDS], int h,
 int main(int argc, char *argv[])
 {
     int opt, opt_auto = 0;
-    while ((opt = getopt(argc, argv, "s:p:k:d:g:o:S:F:l:vT:i:e:a:r:R:")) != -1) {
+    while ((opt = getopt(argc, argv, "s:p:k:d:g:o:S:F:l:vT:i:e:a:r:R:z:c:x:")) != -1) {
         switch (opt) {
         case 'T':
             if (!strcmp(optarg, "inner")) lane = LANE_INNER;
@@ -249,14 +335,18 @@ int main(int argc, char *argv[])
         case 'a': opt_look_far = (float)atof(optarg); break;
         case 'r': opt_rec = optarg; break;
         case 'R': opt_rec_fps = atoi(optarg); break;
+        case 'z': opt_head_dz = (float)atof(optarg); break;
+        case 'c': opt_corner_ms = atoi(optarg); break;
+        case 'x': opt_smax = (float)atof(optarg); break;
         default:
             fprintf(stderr, "사용법: %s [-s 속도] [-p Kp] [-k Kh] [-d Kd] [-g Ks] [-o 중앙보정] "
                             "[-S 한쪽선ms] [-F 바닥밝기] [-T outer|inner|auto] [-l 기록.csv] [-v]\n"
-                            "       [-i Ki] [-e e높이] [-a 먼쪽높이] [-r 영상폴더] [-R 초당장수]\n", argv[0]);
+                            "       [-i Ki] [-e e높이] [-a 먼쪽높이] [-r 영상폴더] [-R 초당장수] [-z 코너무시폭] [-c 코너지연ms] [-x 최대조향]\n", argv[0]);
             return 1;
         }
     }
     if (opt_look_e < 0.3f || opt_look_e > 0.98f) opt_look_e = 0.80f;
+    if (opt_smax <= 0.1f || opt_smax > 1.0f) opt_smax = 1.0f;
     if (opt_look_far < 0.2f || opt_look_far > opt_look_e - 0.1f) opt_look_far = 0.50f;
     rb_set_self(RB_PRIO_LANE, "main");
     signal(SIGINT, on_signal);
@@ -277,6 +367,7 @@ int main(int argc, char *argv[])
         return 1;
     }
     int W = (int)ci.width, H = (int)ci.height;
+    img_h = H;
     lane_preview_t *det = lane_preview_create(W, H);
     lane_preview_set_layout(det, lane == LANE_OUTER);
     uint8_t *img = malloc(RB_CAM_MAX_BYTES), *mask = malloc((size_t)W * H * 3), *ovl = malloc((size_t)W * H * 3);
@@ -292,20 +383,27 @@ int main(int argc, char *argv[])
         for (int b = 0; b < LANE_BANDS; b++) fprintf(log, ",y%d", b);
         for (int b = 0; b < LANE_BANDS; b++) fprintf(log, ",w%d", b);
         for (int b = 0; b < LANE_BANDS; b++) fprintf(log, ",c%d", b);
-        fprintf(log, ",integ\n");
+        fprintf(log, ",integ,motion\n");
     }
     fprintf(stderr, "[lane] 시작: %dx%d, 차로 %s%s, speed=%d Kp=%.2f Kh=%.2f Ki=%.2f Kd=%.2f Ks=%.2f, e높이 %.2f 먼쪽 %.2f, "
-                    "중앙보정 %+.3f, 한쪽선 %dms, 바닥밝기<=%d%s%s\n",
+                    "코너무시폭 %.2f, 코너지연 %dms, 최대조향 %.2f, 중앙보정 %+.3f, 한쪽선 %dms, 바닥밝기<=%d%s%s\n",
             W, H, lane_name[lane], opt_auto ? " (자동 전환)" : "", opt_speed, opt_kp, opt_kh, opt_ki, opt_kd, opt_ks,
-            opt_look_e, opt_look_far, opt_offset, opt_single_ms, opt_floor_max, log ? ", 기록 " : "", log ? opt_log : "");
+            opt_look_e, opt_look_far, opt_head_dz, opt_corner_ms, opt_smax, opt_offset, opt_single_ms, opt_floor_max, log ? ", 기록 " : "", log ? opt_log : "");
     if (opt_rec)
         lane_rec_start(opt_rec, opt_rec_fps);
     int vote_lane = -1, vote_n = 0, switch_grace = 0;
 
     uint32_t seq = 0, last_frame = UINT32_MAX;
     uint64_t t0 = 0, last_good_ns = 0, last_pair_ns = 0, prev_stamp = 0;
+    uint64_t calm_ns = 0, corner_ns = 0, entry_ns = 0; /* 코너 진입 지연 상태 */
+    int corner_armed = 0, in_entry = 0;
     float prev_e = 0, last_steer = 0, prev_mid_x = W * 0.5f, integ = 0;
+    int have_steer = 0;
     int last_err = 0, last_mode = -1, have_prev_e = 0;
+    /* 직전 경로 직선 (한쪽 선 고를 때 기준) 과 정지 판단 (정지 중엔 적분을 쌓지 않음: 12-07 run13 에서
+     * 출발 전·장애물 정지 동안 적분이 ±0.3 까지 쌓여 첫 코너는 안쪽으로, 두 번째 코너는 덜 꺾음) */
+    float prev_line[2] = { 0, 0 }, prev_c[LANE_BANDS], motion = 0;
+    int have_line = 0, have_prev_c = 0;
     unsigned mode_count[6] = { 0 };
 
     while (!quit) {
@@ -344,10 +442,26 @@ int main(int argc, char *argv[])
         if (switch_grace > 0)
             switch_grace--;
 
+        /* 흩어진 노란 점(색 잡음)은 버림 -> 양쪽 선 쌍도 무효, 흰선만으로 따라감 */
+        if (r.bands_ok && yellow_erratic(&r, W)) {
+            for (int b = 0; b < LANE_BANDS; b++) r.yellow_x[b] = NAN;
+            r.valid = 0;
+            r.yellow_points = 0;
+        }
         if (r.bands_ok && on_floor) learn_width(&r, W, H);
 
         float c[LANE_BANDS];
-        int mode = build_path(&r, W, c);
+        int line_ok = have_line && last_good_ns && (m.stamp_ns - last_good_ns) / 1000000ULL <= HOLD_MS;
+        int mode = build_path(&r, W, c, line_ok ? prev_line : NULL);
+        /* 차가 움직이는지: 경로 점이 프레임마다 얼마나 바뀌는지 (정지 0.1~0.5px, 주행 2~4px) */
+        {
+            float sd = 0;
+            int nd = 0;
+            for (int b = 0; b < LANE_BANDS; b++)
+                if (have_prev_c && isfinite(c[b]) && isfinite(prev_c[b])) { sd += fabsf(c[b] - prev_c[b]); nd++; }
+            if (nd) motion = 0.8f * motion + 0.2f * (sd / nd);
+            if (mode != M_NONE) { memcpy(prev_c, c, sizeof(prev_c)); have_prev_c = 1; }
+        }
         if (!on_floor) {
             mode = M_NONE;
             for (int b = 0; b < LANE_BANDS; b++) c[b] = NAN;
@@ -365,7 +479,10 @@ int main(int argc, char *argv[])
         }
 
         float a = 0, bb = 0, ym = 0, e = 0, head = 0, steer = 0, conf = 0;
-        int n = mode != M_NONE ? fit_path(&r, c, H, &a, &bb, &ym) : 0;
+        /* 양쪽 선(PAIR)일 땐 가까운 구간만 (직선에서 코너를 너무 일찍 꺾지 않게),
+         * 노란선이 화면 왼쪽으로 빠져나간 코너(EST/한쪽 선)에서는 휘어지는 먼 쪽 선까지 써서 늦지 않게 꺾음 */
+        float fit_far = mode == M_PAIR ? FIT_FAR : FIT_FAR_ONE;
+        int n = mode != M_NONE ? fit_path(&r, c, H, fit_far, &a, &bb, &ym) : 0;
         if (mode != M_NONE && n >= MIN_POINTS) {
             float x_mid  = a + bb * ym;
             float x_near = a + bb * H * LOOK_NEAR;
@@ -384,25 +501,73 @@ int main(int argc, char *argv[])
             float y_e = H * opt_look_e;
             if (y_e > y_low) y_e = y_low;
             float x_e = nx_e >= 2 ? sx_e / nx_e : a + bb * y_e;
-            /* 한쪽 선 모드에서 경로가 갑자기 튀면 (다른 선을 잘못 잡은 것) 버림 */
+            /* 한쪽 선 모드에서 경로가 갑자기 튀면 (다른 선을 잘못 잡은 것) 버림.
+             * 단 HOLD_MS 동안만: 그 뒤에도 계속 버리면 옛 위치와만 비교해 영영 못 돌아옴 (12-07 run40: 코너 출구에서
+             * 바깥 흰선을 비스듬히 보자 경로가 크게 옮겨져 버려지고, 흰선이 계속 보이는데도 차선 없음으로 정지) */
             if ((mode == M_YELLOW || mode == M_WHITE) && last_good_ns && !switch_grace &&
+                (m.stamp_ns - last_good_ns) / 1000000ULL <= HOLD_MS &&
                 fabsf(x_mid - prev_mid_x) > W * JUMP_MAX) {
                 mode = M_NONE;
             } else {
                 e    = (x_e - W * 0.5f) / (W * 0.5f) - opt_offset;
                 head = (x_far - x_near) / (W * 0.5f);
+                if (mode == M_WHITE && y_low < H * FAR_ONLY_Y)
+                    head = head > FAR_HEAD_MAX ? FAR_HEAD_MAX : head < -FAR_HEAD_MAX ? -FAR_HEAD_MAX : head;
                 float dt = prev_stamp ? (m.stamp_ns - prev_stamp) / 1e9f : 0;
                 if (dt > 0.2f) dt = 0.2f;
                 float de = (have_prev_e && dt > 0) ? (e - prev_e) / dt : 0;
                 /* 중앙 복귀 적분: 직선(조향 작음)이고 양쪽 선 기준 경로일 때만 누적, 코너에서는 그대로 유지 */
-                if (opt_ki > 0 && (mode == M_PAIR || mode == M_EST) && fabsf(last_steer) < I_STEER_MAX) {
+                if (opt_ki > 0 && (mode == M_PAIR || mode == M_EST) && fabsf(last_steer) < I_STEER_MAX &&
+                    motion >= MOTION_MIN && fabsf(head) < I_HEAD_MAX) {
                     integ += e * dt;
                     integ = integ > I_LIMIT ? I_LIMIT : integ < -I_LIMIT ? -I_LIMIT : integ;
                 }
-                steer = opt_kp * e + opt_kh * head + opt_ki * integ + opt_kd * de;
-                steer = steer > 1 ? 1 : steer < -1 ? -1 : steer;
+                float ah = fabsf(head) - opt_head_dz;
+                float head_eff = ah > 0 ? copysignf(ah * (HEAD_A + HEAD_B * fabsf(head)), head) : 0;
+                /* 코너 진입 지연: 무시폭을 넘은 뒤 |head| 가 CORNER_TRIG 에 닿은 순간(실제로 크게 꺾기 시작하는 때)부터
+                 * opt_corner_ms 동안 head_eff 를 안 씀. CORNER_TRIG 에 못 닿는 완만한 곡선은 CORNER_WAIT_MS 뒤 풀어줌 */
+                if (ah <= 0) {
+                    if (!calm_ns) calm_ns = m.stamp_ns;
+                    if ((m.stamp_ns - calm_ns) / 1000000ULL >= CORNER_REARM_MS) corner_armed = 1;
+                } else {
+                    calm_ns = 0;
+                    if (corner_armed && opt_corner_ms > 0) {
+                        corner_armed = 0; in_entry = 1; entry_ns = m.stamp_ns; corner_ns = 0;
+                    }
+                    if (in_entry) {
+                        if (!corner_ns && fabsf(head) >= CORNER_TRIG) corner_ns = m.stamp_ns;
+                        if (corner_ns ? (m.stamp_ns - corner_ns) / 1000000ULL >= (uint64_t)opt_corner_ms
+                                      : (m.stamp_ns - entry_ns) / 1000000ULL >= CORNER_WAIT_MS)
+                            in_entry = 0;
+                        else
+                            head_eff = 0;
+                    }
+                }
+                steer = opt_kp * e + opt_kh * head_eff + opt_ki * integ + opt_kd * de;
+                /* 최대 조향 -x (기본 0.65): 좌/우 바퀴 = 속도*(1±조향) 이라 1.0 이면 안쪽 바퀴가 0 -> 제자리 회전.
+                 * 0.55 면 안쪽 바퀴가 바깥의 약 1/3 로 계속 굴러 앞으로 가면서 크게 돎 (run32: 0.75 는 0.9초 만에 급하게 돌아
+                 * 안쪽 노란 곡선을 넘음) */
+                /* 단 경로가 많이 벗어나면(|e| 0.2 -> 0.5) 최대 조향을 1.0 까지 풀어줌 (12-07 run30, run31: 0.65 로 묶여
+                 * e -0.66 인데도 덜 돌아 바깥 흰선 위로 올라가 차선 없음 정지) */
+                float smax = opt_smax;
+                float ex = (fabsf(e) - 0.2f) / 0.3f;   /* |e| 0.2 부터 풀기 시작, 0.5 면 1.0 (run41: 0.3 부터면 늦어 두 번째 코너에서 밀려남) */
+                if (ex > 0) smax += (1.0f - opt_smax) * (ex > 1 ? 1 : ex);
+                steer = steer > smax ? smax : steer < -smax ? -smax : steer;
+                /* 흰선만 보며 코너 도는 중: 선이 대각선으로 펴져 보여 head 가 갑자기 줄어도 조향은 천천히 풂 */
+                if (mode == M_WHITE && last_mode == M_WHITE && steer * last_steer > 0 &&
+                    fabsf(steer) < fabsf(last_steer) - STEER_RELEASE)
+                    steer = last_steer > 0 ? last_steer - STEER_RELEASE : last_steer + STEER_RELEASE;
+                /* 조향 변화 속도 제한 (12-07 run32): 코너에서 0.35초 만에 -0.75 까지 꺾고, 코너 출구에서 노란선 한 프레임
+                 * 오검출로 -0.54 -> +0.38 로 튀어 차가 흔들림 -> 초당 STEER_SLEW 이상 못 바꾸게 해서 부드럽게 돎 */
+                if (have_steer) {
+                    float ds = STEER_SLEW * (dt > 0 ? dt : 0.033f);
+                    if (steer > last_steer + ds) steer = last_steer + ds;
+                    if (steer < last_steer - ds) steer = last_steer - ds;
+                }
+                have_steer = 1;
                 prev_e = e; have_prev_e = 1;
                 prev_mid_x = x_mid;
+                prev_line[0] = a; prev_line[1] = bb; have_line = 1;
                 last_steer = steer;
                 last_good_ns = m.stamp_ns;
                 conf = (mode == M_PAIR || mode == M_EST) ? r.confidence : 0.3f;
@@ -418,12 +583,14 @@ int main(int argc, char *argv[])
         }
         if (mode == M_NONE) {
             have_prev_e = 0;
+            have_steer = 0;
             integ *= 0.9f;                       /* 경로를 잃으면 적분은 서서히 비움 */
         }
         prev_stamp = m.stamp_ns;
 
+        /* 코너에서 너무 느려지면 안쪽 바퀴가 서서 제자리 회전처럼 됨 (12-07 run28: 코너 속도 24~28, 안쪽 바퀴 0~2)
+         * -> 한쪽 선 모드 0.8배 감속은 없앰. 감속은 -g(KS) 하나로만 */
         float sp = opt_speed * (1.0f - opt_ks * fabsf(steer));
-        if (mode == M_YELLOW || mode == M_WHITE) sp *= 0.8f;
         if (mode == M_HOLD) sp *= 0.6f;
         if (sp < 0) sp = 0;
 
@@ -474,7 +641,7 @@ int main(int argc, char *argv[])
                     float v = (r.bands_ok || k == 2) ? arr[k][b] : NAN;
                     if (isfinite(v)) fprintf(log, ",%.1f", v); else fprintf(log, ",");
                 }
-            fprintf(log, ",%.4f\n", integ);
+            fprintf(log, ",%.4f,%.2f\n", integ, motion);
             if (m.frame_no % 30 == 0) fflush(log);
         }
     }

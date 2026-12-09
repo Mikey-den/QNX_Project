@@ -22,6 +22,26 @@ slay -f decision_service_g sensor_service_g control_service_g
 - `camera_service -x 2`: 2배속(단, 시간 관련 판단도 빨라짐), `-l`: 반복 재생
 - 재생 중 `./rbctl_g watch` 로 상태 확인
 
+## 1-B. 트랙 주행 영상을 다시 재생 (12-07 추가)
+
+트랙에서 저장한 프레임(`~/rb/logs/runNN/frames`)으로 같은 장면을 고친 코드로 다시 돌려 볼 수 있습니다.
+
+```bash
+python tools/replay/frames_to_nv12seq.py logs/run07/lane.csv logs/run07/frames run07.nv12seq 0 36   # PC
+# 파이로 복사한 뒤, 위 1번 순서에서 camera_service 만 이렇게 (저장 프레임은 이미 바로 선 영상이라 -R)
+./camera_service_g -p run07.nv12seq -R &
+```
+
+고친 빌드와 현재 빌드를 같은 장면으로 비교하는 스크립트 (파이 `~/rb` 에 복사해 두고):
+
+```bash
+sh ~/rb/replay_run.sh /tmp/run41c.nv12seq /tmp/old lane_mission_g            # 현재 빌드
+sh ~/rb/replay_run.sh /tmp/run41c.nv12seq /tmp/new lane_mission_g.test "-x 0.6"   # 고친 빌드 + 옵션 덮어쓰기
+```
+
+- lane 옵션은 `run_track.sh` 기본값과 같게 들어가 있음. 전체 작업 순서는 [AGENTS.md §4](../../AGENTS.md).
+- 결과 비교: `python tools/analysis/corner_table.py new.csv 20 24`
+
 ## 2. PC에서 결과 보기
 
 CSV(`/tmp/lane.csv`)를 PC로 복사한 뒤:

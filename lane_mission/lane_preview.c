@@ -199,6 +199,31 @@ int lane_preview_process_at(lane_preview_t *p,const uint8_t *rgb,int w,int h,int
         p->labels[i]=yellow?1:white?2:0;
         m[0]=yellow||white?255:0;m[1]=yellow||white?255:0;m[2]=white?255:0;
     }
+    /* 통합(12-07 실트랙): 흰색 오검출 제거.
+     *   - 반짝이는 바닥에 비친 조명: 넓고 흐릿하게 밝은 영역 -> 좌우 WS px 바깥도 밝음
+     *   - 노란선 위 반사광(채도 낮음): 바로 옆에 노란색이 있음
+     *   - 횡단보도 블록: 폭이 넓어 좌우 바깥도 흰색
+     * 차선 페인트는 "좁은 선"이라 좌우 WS px 바깥이 충분히 어둡다 -> 그런 흰 점만 남긴다. */
+    {
+        int ws=w*3/80,wy=w*3/128;              /* 640 기준 24px, 15px */
+        unsigned removed=0;
+        for(int y=0;y<h;y++) {
+            const uint8_t *row=overlay+(size_t)3*y*w;const unsigned char *lab=p->labels+(size_t)y*w;
+            for(int x=0;x<w;x++) {
+                if(lab[x]!=2)continue;
+                const uint8_t *c=row+3*x;int v=c[0]>c[1]?c[0]:c[1];if(c[2]>v)v=c[2];
+                int ok=1;
+                for(int s=-1;s<=1 && ok;s+=2) {
+                    int xx=x+s*ws;if(xx<0 || xx>=w)continue;        /* 화면 밖은 검사 생략 */
+                    const uint8_t *d=row+3*xx;int sv=d[0]>d[1]?d[0]:d[1];if(d[2]>sv)sv=d[2];
+                    if(sv>v-50)ok=0;
+                }
+                for(int xx=x-wy;xx<=x+wy && ok;xx+=3)if(xx>=0 && xx<w && lab[xx]==1)ok=0;
+                if(!ok){p->labels[y*w+x]=0;removed++;uint8_t *m=mask+3*(y*w+x);m[0]=m[1]=m[2]=0;if(white_pixels)white_pixels--;}
+            }
+        }
+        (void)removed;
+    }
     if(!isfinite(timestamp_ms) || timestamp_ms<=0 || (p->last_frame_ms>0 && timestamp_ms<=p->last_frame_ms)) {
         reset_history(p);return 0;
     }
