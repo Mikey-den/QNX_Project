@@ -64,7 +64,15 @@ for p in control_service decision_service sensor_service camera_service lane_mis
 ### 파이 접속
 - 계정 `qnxuser`. **SSH 는 MAC 옵션이 꼭 필요**: `ssh -m hmac-sha2-512 qnxuser@<파이주소>` (scp 는 `-o MACs=hmac-sha2-512`)
 - 주소: 휴대폰 핫스팟 `Asdf` 에 붙으면 DHCP 주소 (12-07 기준 `10.21.80.175`, 바뀔 수 있음), 랜선이면 `192.168.137.2`. 자세한 건 [TRACK_RUN.md §1](TRACK_RUN.md).
-- 에이전트가 쓸 때는 `ssh -o BatchMode=yes -o ConnectTimeout=10 -m hmac-sha2-512 qnxuser@<주소> '명령'` 처럼 비대화식으로.
+- **Windows 기본 ssh(PowerShell)는 `Corrupted MAC` 오류가 날 수 있음 → Git Bash 의 ssh 를 쓸 것** ([RPI_SETUP_NOTES.md](RPI_SETUP_NOTES.md)).
+- **처음 한 번 (새 PC): SSH 키 등록.** 키가 없으면 에이전트의 비대화식 ssh 가 비밀번호에서 막힙니다. 사람이 Git Bash 에서 직접:
+  ```bash
+  ssh-keygen -t ed25519            # 키가 없을 때만, 엔터 연타
+  cat ~/.ssh/id_ed25519.pub | ssh -m hmac-sha2-512 qnxuser@<주소> "mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
+  ```
+  (이때 한 번 qnxuser 비밀번호 입력 — 팀 단톡방/담당자에게 물어볼 것. 에이전트는 비밀번호를 입력하지 말 것.)
+- 그 뒤 에이전트는 `ssh -o BatchMode=yes -o ConnectTimeout=10 -m hmac-sha2-512 qnxuser@<주소> '명령'` 처럼 비대화식으로.
+- **핫스팟:** 파이는 `Asdf` 라는 이름의 핫스팟에 자동으로 붙습니다. 원래 폰이 없으면 **다른 사람 폰에서 같은 이름·같은 비밀번호(2.4GHz, WPA2)로 핫스팟을 켜면** 그대로 붙습니다. 새 핫스팟을 등록하려면 랜선으로 접속해 `sh ~/rb/wifi_fix.sh "이름" 비번 [우선순위]`.
 - 대시보드: `http://<파이주소>:8080/` — ① 자율주행 켜기 → ② 출발 → 정지(Space). 속도 칸 값은 브라우저에 기억됨.
 
 ### 파이 안 (`~/rb`)
