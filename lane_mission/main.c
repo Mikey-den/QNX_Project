@@ -75,10 +75,12 @@
 #define HEAD_A      0.5f
 #define HEAD_B      1.8f
 #define STEER_RELEASE 0.05f  /* 흰선만 보고 코너 도는 중엔 조향을 프레임당 이만큼만 풀어줌 (코너 끝까지 꺾음 유지) */
-#define STEER_SLEW  2.0f     /* 조향 변화 한계 (초당). 0 -> 0.55 에 0.28초 (run33: 2.5 -> 2.0) */
+#define STEER_SLEW  1.4f     /* 조향 변화 한계 (초당). 0 -> 0.5 에 0.36초 (run33: 2.5 -> 2.0, run51: 0.2초 만에 최대로 꺾어 어색함 -> 1.4) */
 /* 흰선만 보이는데 그 선이 화면 위쪽(FAR_ONLY_Y 위)에만 있으면 head 를 FAR_HEAD_MAX 까지만 믿음 (12-07 run20):
  * 멀리 가로로 누운 선은 원근 때문에 기울기가 크게 나와 코너를 실제보다 급하게 봄 -> 끝까지 1.3초 꺾어 안쪽 차로로 넘어감.
  * 선이 화면 아래까지 보이던 두 번째 코너는 head 0.3~0.78 로 -0.6~-0.7 꾸준히 꺾어 잘 돎 -> 같은 세기로 맞춤 */
+#define WHITE_RELIEF_MAX  0.75f  /* 흰선 모드에서 많이 벗어났을 때 풀어주는 최대 조향 (다른 모드는 1.0) */
+#define WHITE_RELIEF_RATE 0.6f   /* 그때 최대 조향이 늘어나는 속도 (초당). 0.5 -> 0.75 에 0.4초 */
 #define FAR_ONLY_Y   0.70f
 #define FAR_HEAD_MAX 0.75f
 /* 코너 진입 지연 (12-07 run27, 탑뷰 영상): 노란선이 빠지고 바깥 흰선 곡선이 보이는 순간 바로 꺾어
@@ -397,7 +399,7 @@ int main(int argc, char *argv[])
     uint64_t t0 = 0, last_good_ns = 0, last_pair_ns = 0, prev_stamp = 0;
     uint64_t calm_ns = 0, corner_ns = 0, entry_ns = 0; /* 코너 진입 지연 상태 */
     int corner_armed = 0, in_entry = 0;
-    float prev_e = 0, last_steer = 0, prev_mid_x = W * 0.5f, integ = 0;
+    float prev_e = 0, last_steer = 0, prev_mid_x = W * 0.5f, integ = 0, smax_cur = opt_smax;
     int have_steer = 0;
     int last_err = 0, last_mode = -1, have_prev_e = 0;
     /* 직전 경로 직선 (한쪽 선 고를 때 기준) 과 정지 판단 (정지 중엔 적분을 쌓지 않음: 12-07 run13 에서
@@ -551,7 +553,17 @@ int main(int argc, char *argv[])
                  * e -0.66 인데도 덜 돌아 바깥 흰선 위로 올라가 차선 없음 정지) */
                 float smax = opt_smax;
                 float ex = (fabsf(e) - 0.2f) / 0.3f;   /* |e| 0.2 부터 풀기 시작, 0.5 면 1.0 (run41: 0.3 부터면 늦어 두 번째 코너에서 밀려남) */
-                if (ex > 0) smax += (1.0f - opt_smax) * (ex > 1 ? 1 : ex);
+                /* 흰선만 보며 도는 코너 (12-11 run52): 45도쯤에서 선을 잠깐 놓쳤다가 다음 직선의 흰선을 대각선으로 보면
+                 * e 가 -0.1 -> -0.5 로 한 번에 튀어 최대 조향이 0.5 -> 1.0 으로 풀려 0.3초 만에 -0.92 까지 확 꺾음
+                 * (코너 후반이 어색, 끝나면 안쪽으로 파고듦) -> 흰선 모드에선 0.75 까지만, 초당 WHITE_RELIEF_RATE 로 천천히 풂 */
+                float relief_max = mode == M_WHITE ? WHITE_RELIEF_MAX : 1.0f;
+                if (ex > 0 && relief_max > opt_smax) smax += (relief_max - opt_smax) * (ex > 1 ? 1 : ex);
+                if (mode == M_WHITE && have_steer && smax > smax_cur) {
+                    float up = smax_cur + WHITE_RELIEF_RATE * (dt > 0 ? dt : 0.033f);
+                    if (smax > up) smax = up;
+                }
+                if (smax < opt_smax) smax = opt_smax;
+                smax_cur = smax;
                 steer = steer > smax ? smax : steer < -smax ? -smax : steer;
                 /* 흰선만 보며 코너 도는 중: 선이 대각선으로 펴져 보여 head 가 갑자기 줄어도 조향은 천천히 풂 */
                 if (mode == M_WHITE && last_mode == M_WHITE && steer * last_steer > 0 &&
@@ -591,7 +603,8 @@ int main(int argc, char *argv[])
         /* 코너에서 너무 느려지면 안쪽 바퀴가 서서 제자리 회전처럼 됨 (12-07 run28: 코너 속도 24~28, 안쪽 바퀴 0~2)
          * -> 한쪽 선 모드 0.8배 감속은 없앰. 감속은 -g(KS) 하나로만 */
         float sp = opt_speed * (1.0f - opt_ks * fabsf(steer));
-        if (mode == M_HOLD) sp *= 0.6f;
+        /* HOLD 감속: 코너 도는 중(|조향| > 0.3)엔 0.9배만 (12-11 run52: 코너 중간 0.3초 HOLD 에 52 -> 31 -> 51 로 덜컥거림) */
+        if (mode == M_HOLD) sp *= fabsf(steer) > 0.3f ? 0.9f : 0.6f;
         if (sp < 0) sp = 0;
 
         rb_lane_req_t q;

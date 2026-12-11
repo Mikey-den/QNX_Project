@@ -13,7 +13,7 @@
 #   LOOKF   코너 예측(head) 먼 쪽 높이   (기본 0.40, 작을수록 멀리 봄)
 #   HDZ     코너 무시폭                  (기본 0.25, 클수록 코너를 늦게 꺾기 시작. 0.05 단위로 조절)
 #   CDELAY  코너 진입 지연 ms            (기본 150, 코너가 보인 뒤 이만큼 직진하다 꺾음. 50 단위로 조절)
-#   SMAX    최대 조향 0~1                (기본 0.55, 1 이면 안쪽 바퀴가 멈춰 제자리 회전. 클수록 급하게 꺾음. 차선에서 많이 벗어나면 1.0 까지 자동으로 풂)
+#   SMAX    최대 조향 0~1                (기본 0.5, 12-11 run51: 0.55 는 코너를 좁게 돌아 꼭짓점에서 노란선을 밟음. 1 이면 안쪽 바퀴가 멈춰 제자리 회전. 클수록 급하게 꺾음. 차선에서 많이 벗어나면 1.0 까지 자동으로 풂)
 #   OFFSET  카메라 중앙 보정 -1~1        (기본 camera.conf 값 또는 0. +면 경로를 왼쪽으로 = 차가 왼쪽으로)
 #   TILT PAN  카메라 서보 각도             (기본 camera.conf 값 또는 130 82. 대시보드에서 맞추고 '저장')
 #   REC     주행 영상 저장 초당 장수, 0=안 함 (기본 10, logs/runNN/frames/*.jpg)
@@ -22,7 +22,7 @@
 #   OBS     1=장애물 판단 켬, 0=끔(차선만 시험) (기본 1)
 #   STOPCM RELCM  장애물 정지/해제 거리(cm)   (기본 25 35)
 #   MINPWM  모터 최소 출력(데드존 보정)       (기본 0)
-#   TRIM    좌우 쏠림 보정 "L,R"             (기본 1.0,1.0)
+#   TRIM    좌우 쏠림 보정 "L,R"             (기본 1.0,0.9, 12-11: 직선에서 늘 오른쪽 조향 +0.1 이 필요할 만큼 왼쪽으로 쏠려 오른쪽 바퀴 0.9배)
 #   FLOOR   트랙 바닥 최대 밝기              (기본 150)
 #   LANE    outer | inner                  (기본 outer)
 
@@ -39,9 +39,9 @@ fi
 TILT=${TILT:-$CAM_TILT}; PAN=${PAN:-$CAM_PAN}; OFFSET=${OFFSET:-$CAM_OFFSET}
 
 SPEED=${SPEED:-65}; KP=${KP:-1.0}; KH=${KH:-0.8}; KD=${KD:-0.05}; KS=${KS:-0.4}
-KI=${KI:-0.3}; LOOKE=${LOOKE:-0.65}; LOOKF=${LOOKF:-0.40}; HDZ=${HDZ:-0.25}; CDELAY=${CDELAY:-150}; SMAX=${SMAX:-0.55}; REC=${REC:-10}
+KI=${KI:-0.3}; LOOKE=${LOOKE:-0.65}; LOOKF=${LOOKF:-0.40}; HDZ=${HDZ:-0.25}; CDELAY=${CDELAY:-150}; SMAX=${SMAX:-0.5}; REC=${REC:-10}
 LINES=${LINES:-0}; MINRUN=${MINRUN:-20}; OBS=${OBS:-1}; STOPCM=${STOPCM:-25}; RELCM=${RELCM:-35}
-MINPWM=${MINPWM:-0}; TRIM=${TRIM:-1.0,1.0}; FLOOR=${FLOOR:-150}; LANE=${LANE:-outer}
+MINPWM=${MINPWM:-0}; TRIM=${TRIM:-1.0,0.9}; FLOOR=${FLOOR:-150}; LANE=${LANE:-outer}
 
 # 수동 조작 대시보드(내 것 / A 의 dashboard-vision)와 동시에 돌리면 모터·GPIO 가 충돌함.
 # 모니터 모드 대시보드(raspbot_dash -M)는 하드웨어를 안 쓰므로 함께 실행해도 됨.

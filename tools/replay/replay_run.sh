@@ -19,7 +19,7 @@ if pidin -F "%N" | grep -q "_service_g\|_mission_g"; then
     echo "!! 자율주행 프로세스가 실행 중입니다. 먼저 ./stop_track.sh"; exit 1
 fi
 
-LANE_OPT="-s 65 -p 1.0 -k 0.8 -i 0.3 -d 0.05 -g 0.4 -e 0.65 -a 0.40 -z 0.25 -c 150 -x 0.55 -F 150 -T outer"
+LANE_OPT="-s 65 -p 1.0 -k 0.8 -i 0.3 -d 0.05 -g 0.4 -e 0.65 -a 0.40 -z 0.25 -c 150 -x 0.5 -F 150 -T outer"
 
 rm -rf "$O"; mkdir -p "$O"
 ./control_service_g -n -C > "$O/control.log" 2>&1 &       # -n: 모터 안 씀, -C: 서보 안 건드림
