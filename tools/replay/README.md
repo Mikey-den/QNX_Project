@@ -65,6 +65,8 @@ python tools/replay/overlay_video.py lane.csv 녹화.mp4 결과.mp4 [시작초 �
 `frame, t_ms, mode, valid, est, pairs, ypts, wpts, n, e, head, steer, speed, conf, proc_ms, floor, lane, y0..y23, w0..w23, c0..c23`
 
 - `lane`: 차로 모드 OUTER(노란선 왼쪽) / INNER(노란선 오른쪽) — 결과 영상 오른쪽 위에 표시
+- 맨 뒤 `integ, motion`: 중앙 복귀 적분, 움직임 정도
+- 장애물 회피 단계 재생 시험: `AVOID=40 sh ~/rb/replay_run.sh 녹화 결과폴더` (가짜 초음파로 decision 이 회피 시간 동작 ①~⑤ 를 돎, `결과폴더/decision.log`)
 
 - `mode`: PAIR / EST / YELLOW / WHITE / HOLD / NONE
 - `y*`/`w*`/`c*`: 띠별(0 = 화면 맨 아래) 노란선·흰선·목표 경로 x 좌표 (640×360 기준, 없으면 빈칸)

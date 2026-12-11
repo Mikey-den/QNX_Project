@@ -157,6 +157,17 @@ static void on_ws_text(const char *msg, int len)
             return;
         }
         if (strcmp(cmd, "cam_save") == 0) { monitor_cam_save(); return; }
+        if (strcmp(cmd, "avoid_save") == 0) {     /* 장애물 회피 단계 설정 -> avoid.conf */
+            monitor_view_t cur;
+            monitor_get(&cur);
+            int v[11];
+            for (int i = 0; i < 11; i++) {
+                double d;
+                v[i] = json_num(msg, AVOID_KEYS[i], &d) ? (int)(d + 0.5) : cur.av[i];
+            }
+            monitor_avoid_save(v);
+            return;
+        }
         monitor_command(cmd, (int)sp, (int)ln, obs);
         return;
     }
@@ -215,7 +226,7 @@ int build_status_json(char *buf, int size)
     camera_get_status(&c);
 
     /* 모니터 모드: 센서·모터 값은 자율주행 프로세스(sensor/control_service)에서 받은 것으로 채움 */
-    char autoj[800] = "";
+    char autoj[1000] = "";
     if (monitor_mode) {
         monitor_view_t v;
         monitor_get(&v);
@@ -234,12 +245,14 @@ int build_status_json(char *buf, int size)
                  ",\"mode\":\"monitor\",\"auto\":{\"stack\":%s,\"busy\":%s,\"dec_ok\":%s,\"state\":\"%s\","
                  "\"run_s\":%.1f,\"stoplines\":%d,\"target\":%d,\"on_line\":%s,\"speed\":%d,\"steer\":%.2f,"
                  "\"lane_valid\":%s,\"lane_age_ms\":%d,\"obs_stop\":%s,\"obs_cm\":%.0f,\"ctl_timeout\":%s,"
-                 "\"msg\":\"%s\",\"cam\":{\"tilt\":%d,\"pan\":%d,\"saved_tilt\":%d,\"saved_pan\":%d,\"offset\":%.3f}}",
+                 "\"msg\":\"%s\",\"cam\":{\"tilt\":%d,\"pan\":%d,\"saved_tilt\":%d,\"saved_pan\":%d,\"offset\":%.3f},"
+                 "\"avoid\":[%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d]}",
                  v.stack ? "true" : "false", v.busy ? "true" : "false", v.dec_ok ? "true" : "false", st_esc,
                  v.run_s, v.stoplines, v.stopline_target, v.on_line ? "true" : "false", v.cmd_speed, v.cmd_steer,
                  v.lane_valid ? "true" : "false", v.lane_age_ms, v.obs_stop ? "true" : "false", v.obs_cm,
                  v.ctl_timeout ? "true" : "false", msg_esc,
-                 v.cam_tilt, v.cam_pan, v.saved_tilt, v.saved_pan, v.saved_offset);
+                 v.cam_tilt, v.cam_pan, v.saved_tilt, v.saved_pan, v.saved_offset,
+                 v.av[0], v.av[1], v.av[2], v.av[3], v.av[4], v.av[5], v.av[6], v.av[7], v.av[8], v.av[9], v.av[10]);
     }
 
     char us[16], e5[16], cv[16], tc[16], i2c_err[96], cam_err[160];

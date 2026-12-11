@@ -123,6 +123,7 @@ typedef struct {
     int    cam_tilt, cam_pan;            /* 지금 카메라 서보 각도 (ID1 상하, ID2 좌우) */
     int    saved_tilt, saved_pan;        /* camera.conf 에 저장된 고정값 (켜기 때 적용) */
     float  saved_offset;                 /* camera.conf 의 OFFSET (중앙 보정) */
+    int    av[11];                       /* avoid.conf: DIST SPEED A1 T1 A2 T2 S A3 T3 A4 T4 */
 } monitor_view_t;
 
 int  monitor_init(const char *rb_dir);   /* NULL 이면 $HOME/rb */
@@ -130,6 +131,8 @@ void monitor_get(monitor_view_t *out);
 void monitor_command(const char *cmd, int speed, int lines, int obs);
 void monitor_servo(int id, int angle);   /* 카메라 서보 (control_service 경유, 자율주행이 켜져 있어야 함) */
 void monitor_cam_save(void);             /* 지금 각도를 camera.conf 에 저장 */
+void monitor_avoid_save(const int v[11]); /* 장애물 회피 단계 설정을 avoid.conf 에 저장 (decision 이 1초 안에 적용) */
+extern const char *const AVOID_KEYS[11];
 
 /* ---------------------------------------------------------------------------
  * web.c

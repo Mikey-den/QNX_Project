@@ -20,7 +20,16 @@
 #   LINES   도착으로 볼 정지선 수, 0=멈추지 않고 계속 주행 (기본 0: 대회에서 정지선 정지 불필요)
 #   MINRUN  최소 주행 시간(초)               (기본 20)
 #   OBS     1=장애물 판단 켬, 0=끔(차선만 시험) (기본 1)
-#   STOPCM RELCM  장애물 정지/해제 거리(cm)   (기본 25 35)
+#   STOPCM RELCM  장애물 정지/해제 거리(cm)   (기본: 회피 켜면 12 20 = 마지막 안전장치, 회피 끄면 25 35)
+#   AVOID   장애물 회피 켬/끔: 0=회피 끔(장애물 앞 정지만), 그 밖 = 켬 (기본 30, 12-11)
+#           ** 단계별 각도·시간·시작 거리·속도는 ~/rb/avoid.conf (대시보드 '장애물 회피 설정' 에서 저장,
+#              decision 이 1초마다 보고 바로 적용). 파일이 없으면 아래 AV* 값으로 새로 만듦 **
+#           시간 동작: 왼쪽 AVANGLE 도 AVTURN ms -> 오른쪽 같은 만큼(나란히) -> 직진 AVSTRAIGHT ms
+#                      -> 오른쪽 AVANGLE 도 AVTURN ms -> 왼쪽 같은 만큼(나란히, 원래 차로) -> 차선 추종
+#   AVSPEED 회피 동작 속도                   (기본 70. 조향 = 각도/(1.5*속도*꺾는시간), 1.0 넘으면 막힘)
+#   AVANGLE 한 번 꺾는 각도(도)              (기본 55. 돌아올 땐 나간 것과 같은 조향·시간으로 되돌림. 자이로가 없어 속도*조향*시간으로 계산. 탑뷰로 보고 덜 꺾이면 키움)
+#   AVTURN  한 번 꺾는 시간 ms               (기본 1000. run66 뒤 0.5초 -> 1초)
+#   AVSTRAIGHT 비켜 난 채 직진 시간 ms       (기본 0 = 직진 없이 왼쪽 -> 오른쪽 -> 왼쪽 S 자 복귀, 12-11 시험. run71: 3초는 너무 김)
 #   MINPWM  모터 최소 출력(데드존 보정)       (기본 0)
 #   TRIM    좌우 쏠림 보정 "L,R"             (기본 1.0,0.9, 12-11: 직선에서 늘 오른쪽 조향 +0.1 이 필요할 만큼 왼쪽으로 쏠려 오른쪽 바퀴 0.9배)
 #   FLOOR   트랙 바닥 최대 밝기              (기본 150)
@@ -40,7 +49,10 @@ TILT=${TILT:-$CAM_TILT}; PAN=${PAN:-$CAM_PAN}; OFFSET=${OFFSET:-$CAM_OFFSET}
 
 SPEED=${SPEED:-65}; KP=${KP:-1.0}; KH=${KH:-0.8}; KD=${KD:-0.05}; KS=${KS:-0.4}
 KI=${KI:-0.3}; LOOKE=${LOOKE:-0.65}; LOOKF=${LOOKF:-0.40}; HDZ=${HDZ:-0.25}; CDELAY=${CDELAY:-150}; SMAX=${SMAX:-0.5}; REC=${REC:-10}
-LINES=${LINES:-0}; MINRUN=${MINRUN:-20}; OBS=${OBS:-1}; STOPCM=${STOPCM:-25}; RELCM=${RELCM:-35}
+LINES=${LINES:-0}; MINRUN=${MINRUN:-20}; OBS=${OBS:-1}
+AVOID=${AVOID:-30}; AVSPEED=${AVSPEED:-70}; AVANGLE=${AVANGLE:-55}; AVTURN=${AVTURN:-1000}; AVSTRAIGHT=${AVSTRAIGHT:-0}
+# 회피를 켜면 정지 거리는 회피 시작(AVOID)보다 훨씬 짧게: 25 면 피하려고 다가가는 중에 멈춰 버림
+if [ "$AVOID" != "0" ]; then STOPCM=${STOPCM:-12}; RELCM=${RELCM:-20}; else STOPCM=${STOPCM:-25}; RELCM=${RELCM:-35}; fi
 MINPWM=${MINPWM:-0}; TRIM=${TRIM:-1.0,0.9}; FLOOR=${FLOOR:-150}; LANE=${LANE:-outer}
 
 # 수동 조작 대시보드(내 것 / A 의 dashboard-vision)와 동시에 돌리면 모터·GPIO 가 충돌함.
@@ -61,7 +73,7 @@ N=$(ls -d logs/run* 2>/dev/null | wc -l)
 RUN=run$(printf %02d $((N + 1)))
 LOG=logs/$RUN
 mkdir -p "$LOG"
-SET="SPEED=$SPEED KP=$KP KH=$KH KI=$KI KD=$KD KS=$KS LOOKE=$LOOKE LOOKF=$LOOKF HDZ=$HDZ CDELAY=$CDELAY SMAX=$SMAX OFFSET=$OFFSET TILT=$TILT PAN=$PAN LINES=$LINES MINRUN=$MINRUN OBS=$OBS STOPCM=$STOPCM RELCM=$RELCM MINPWM=$MINPWM TRIM=$TRIM FLOOR=$FLOOR LANE=$LANE REC=$REC"
+SET="SPEED=$SPEED KP=$KP KH=$KH KI=$KI KD=$KD KS=$KS LOOKE=$LOOKE LOOKF=$LOOKF HDZ=$HDZ CDELAY=$CDELAY SMAX=$SMAX OFFSET=$OFFSET TILT=$TILT PAN=$PAN LINES=$LINES MINRUN=$MINRUN OBS=$OBS STOPCM=$STOPCM RELCM=$RELCM MINPWM=$MINPWM TRIM=$TRIM FLOOR=$FLOOR LANE=$LANE REC=$REC AVOID=$AVOID AVSPEED=$AVSPEED AVANGLE=$AVANGLE AVTURN=$AVTURN AVSTRAIGHT=$AVSTRAIGHT"
 echo "== 설정: $SET"
 echo "== 기록 폴더: ~/rb/$LOG"
 echo "$SET" > "$LOG/settings.txt"
@@ -69,6 +81,15 @@ rm -f logs/latest; ln -s "$RUN" logs/latest 2>/dev/null
 
 DEC_OPT="-L $LINES -T $MINRUN"
 [ "$OBS" = "0" ] && DEC_OPT="$DEC_OPT -O"
+if [ "$AVOID" != "0" ]; then
+    DEC_OPT="$DEC_OPT -V $AVOID -W $AVSPEED -Y $AVANGLE -Z $AVTURN -X $AVSTRAIGHT -P $PWD/avoid.conf"
+    if [ ! -f avoid.conf ]; then     # 처음 한 번: 기본값으로 만듦 (이후엔 대시보드에서 바꿈)
+        printf '# 장애물 회피 설정 (대시보드에서 저장). decision 이 1초마다 보고 바로 적용\n' > avoid.conf
+        printf 'DIST=%s\nSPEED=%s\nA1=%s\nT1=%s\nA2=%s\nT2=%s\nS=%s\nA3=%s\nT3=%s\nA4=%s\nT4=%s\n' \
+            "$AVOID" "$AVSPEED" "$AVANGLE" "$AVTURN" "$AVANGLE" "$AVTURN" "$AVSTRAIGHT" "$AVANGLE" "$AVTURN" "$AVANGLE" "$AVTURN" >> avoid.conf
+    fi
+    cp avoid.conf "$LOG/avoid.conf.start"   # 켤 때 값 (주행 중 바꾼 값은 decision.log 에 한 줄씩 남음)
+fi
 
 ./control_service_g -m "$MINPWM" -t "$TRIM" -c "$TILT,$PAN" > "$LOG/control.log" 2>&1 &
 ./sensor_service_g  > "$LOG/sensor.log" 2>&1 &

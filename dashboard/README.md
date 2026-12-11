@@ -69,6 +69,11 @@ chmod +x raspbot_dash
 실행한 뒤 노트북 브라우저에서 **http://192.168.137.2:8080/** 을 엽니다. `Ctrl+C`로 끄면 정지 명령을 보낸 다음 종료합니다.
 백그라운드로 돌리려면 `./raspbot_dash > run.log 2>&1 &` 로 실행하고, 끌 때는 `slay -f raspbot_dash` 를 씁니다.
 
+모니터 모드(`-M`) 카드 (12-11):
+- **카메라 각도** — 저장하면 `~/rb/camera.conf` (다음 켜기부터 적용).
+- **장애물 회피 설정** — 시작 거리, 회피 속도, ① 왼쪽 꺾기 / ② 오른쪽(일직선) / ④ 오른쪽(복귀) / ⑤ 왼쪽(일직선) 의 각도·시간, ③ 직진 시간(0 = 없음). 저장하면 `~/rb/avoid.conf` 에 쓰고 decision_service 가 1초 안에 적용 (자율주행을 다시 켤 필요 없음). 조향 칸은 각도 ÷ (1.5 × 속도 × 시간초) 계산값 — '1.00 최대!' 면 그 각도까지 못 꺾음.
+- 모니터 모드 다시 띄우기: `slay -f raspbot_dash; cd ~/dashboard && nohup ./raspbot_dash -M -R /data/home/qnxuser/rb > /tmp/raspbot_dash.log 2>&1 < /dev/null &`
+
 curl로 확인: `curl http://192.168.137.2:8080/status` (상태 JSON)
 
 스레드 우선순위 확인: `pidin -p raspbot_dash -F "%b %h %p %J"`

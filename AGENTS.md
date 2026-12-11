@@ -13,7 +13,7 @@
 - **코드:** QNX 프로세스 6개 + IPC ([README.md](README.md), [ARCHITECTURE.md](ARCHITECTURE.md)). ROS 없음.
 - **작업 브랜치:** **`feature/integration`** (최신). `main` 은 아직 옛날 상태. 트랙 시험이 끝나면 PR 로 합칠 예정.
 - **코너 주행은 12-11 에 마무리(확정).** 지금 파이에 올라간 빌드·설정이 최종: 카메라 125/82, `TRIM` 1.0,0.9, `SMAX` 0.5, 조향 변화 초당 1.4, 흰선 모드 비상 조향 0.75. 직선은 차로 가운데, 코너는 부드럽게 돎. **코너 값은 특별한 이유 없이 바꾸지 말 것.**
-- **다음 할 일: 장애물 회피.** 앞에 장애물이 있으면 무조건 **왼쪽(안쪽) 차로로 넘어갔다가 지나간 뒤 원래(오른쪽, 바깥) 차로로 복귀.** 넘어간 차로의 중앙에 정확히 맞출 필요는 없음. 장애물 크기·두께는 모름. 아래 §6.
+- **장애물 회피: 12-11, 시간 동작 + 대시보드에서 단계별 각도·시간을 바로 바꿔 시험 (트랙 미검증).** 앞 30cm 장애물 → **① 왼쪽 꺾기 → ② 오른쪽(일직선) → ③ 직진 → ④ 오른쪽(복귀) → ⑤ 왼쪽(일직선) → 차선 추종.** 단계마다 각도·시간(③ 은 시간, 0 = 건너뜀), 시작 거리, 속도를 대시보드 '장애물 회피 설정' 카드에서 저장하면 `~/rb/avoid.conf` 에 써지고 decision 이 1초 안에 적용 (자율주행 다시 켤 필요 없음). 지금 값: 모두 55도 1초, 직진 0. 다음 할 일 = 탑뷰 보며 대시보드에서 값 맞추기. 아래 §6.
 
 ## 1. 먼저 읽을 문서 (순서)
 
@@ -78,7 +78,8 @@ for p in control_service decision_service sensor_service camera_service lane_mis
 - 실행 파일 `*_g`, `run_track.sh`, `stop_track.sh`, `camera.conf`(대시보드에서 저장한 카메라 각도 `TILT= PAN= OFFSET=`)
 - 주행 기록: `~/rb/logs/runNN/` (`settings.txt`, `lane.csv`, `lane.log`, `decision.log`, `frames/*.jpg` 초당 10장). `logs/latest` = 마지막.
 - 백업: `lane_mission_g.bak_runNN` / `run_track.sh.bak_runNN` = "runNN 을 분석해서 고치기 **직전**" 파일. 나빴던 빌드는 `.bad_runNN`.
-  - 지금 올라가 있는 것 = run41 수정판. 되돌리려면 `cp lane_mission_g.bak_run41 lane_mission_g` (run36 수정 전 빌드 + JUMP 수정).
+  - 지금 올라가 있는 것 = 코너 확정 빌드(lane_mission 소스는 커밋 1a931a6 그대로) + decision 의 장애물 회피 시간 동작 + 대시보드 회피 설정 카드(12-11, 직전 판 `*.bak_avconf`, `~/dashboard/*.bak_avconf`). 폐기한 판 백업: 65도판 `*.bak_avoid65`, 차선 추종판 `*.bak_run63`, 회피 전 `*.bak_run60` (되돌리기: `for f in *.bak_run60; do cp $f ${f%.bak_run60}; done`).
+  - 메시지 규격(`rb_msg.h`)이 바뀌었으므로 **실행 파일 7개는 같이 빌드한 것끼리** 올릴 것 (decision 은 예전 lane 의 짧은 메시지도 받긴 함).
 
 ## 4. 작업 루프 (지금까지 이렇게 해 왔음 — 그대로 이어서 하면 됨)
 
@@ -147,10 +148,18 @@ for p in control_service decision_service sensor_service camera_service lane_mis
 - run52~55: 코너 후반(45도 뒤) 갑자기 -0.92 로 꺾임 → 흰선 모드 비상 조향 0.75·초당 0.6 으로 완화, 코너 중 HOLD 감속 0.9배.
 - **12-11: 사람이 이 상태로 코너 주행 확정.** 되돌릴 백업: 파이 `~/rb/*.bak_run56` 이 확정 직전 빌드.
 
+### 장애물 회피 (12-11, 시간 동작, 대시보드에서 값 조정, 트랙 미검증)
+- **동작 (decision_service 만, lane_mission 은 안 바뀜):** RUN 중 초음파 < 시작 거리(30) cm 2번 연속 + 직선(|조향| < 0.35) → ① 왼쪽 A1도를 T1 ms → ② 오른쪽 A2도 T2 ms(다시 일직선 = 왼쪽으로 비켜 남) → ③ 직진 S ms → ④ 오른쪽 A3도 T3 ms(복귀) → ⑤ 왼쪽 A4도 T4 ms(일직선 = 원래 차로) → 차선 추종. 각도나 시간이 0 인 단계는 건너뜀. 상태는 ①②=`AVOID_OUT`, ③=`AVOID_PASS`, ④⑤=`AVOID_BACK`. 속도 고정(SPEED).
+- **값 바꾸기 (12-11):** 대시보드 '장애물 회피 설정' 카드 → 저장 → `~/rb/avoid.conf` (`DIST SPEED A1 T1 A2 T2 S A3 T3 A4 T4`, 한 줄에 하나). decision(`-P`)이 1초마다 파일을 보고 회피 중이 아니면 바로 적용하고 `decision.log` 에 `장애물 회피 설정 (...)` 한 줄을 남김 (주행 기록에서 그때 쓴 값 확인용). 켤 때 값은 `logs/runNN/avoid.conf.start`. 파일이 없으면 run_track 이 `AVOID AVSPEED AVANGLE AVTURN AVSTRAIGHT` 기본값으로 만듦. 회피 자체를 끄는 건 여전히 `AVOID=0` (켤 때).
+- **조향 계산:** 자이로가 없어 "T 동안 A 도" 가 되게 조향 = 각도 / (1.5 × 속도 × 시간초). 1.5 는 실제 90도 코너 하나의 속도×|조향|×시간 합(55~60, run57·58·60). 왼쪽·오른쪽 같은 계산 (예전 오른쪽 1.1배 보정은 run71 뒤 없앰: TRIM 이 이미 좌우를 맞춰서, 보정하면 덜 돌아옴). 속도 70, 55도, 1초 → 0.52. 1.0 넘으면 1.0 에 막혀 그 각도까지 못 꺾음 (대시보드에 '최대!' 표시).
+- **안전:** 동작 중엔 lane 의 valid 를 안 봄(비스듬하면 차선이 안 보이는 게 정상), lane 메시지가 끊기면 정지. `obstacle_mission` 정지(`STOPCM` 12cm)는 그대로 — 정지 동안은 시간을 세지 않고, 해제되면 그 단계 남은 시간부터.
+- **폐기한 것 (12-11):** ① 차선 추종으로 차로 바꾸기(run61~63: 얕게 넘어가 노란선에 걸친 채 지나감) ② 65도 꺾고 노란선 위치로 넘었는지 판단하는 판. 관련 lane_mission 코드(차로 바꾸기 제한, 노란선 위치·옆 물체 flags, `rb_lane_req_t` 확장)는 지움. 상태 이름 `AVOID_*` 만 남김.
+- **재생 시험:** `AVOID=30 AVCONF=$HOME/rb/avoid.conf sh ~/rb/replay_run.sh 녹화 결과폴더` → 가짜 초음파(10~100cm, 10초 주기)로 동작이 돎 (`AVCONF` 없으면 기본 55도 1초). 녹화가 짧으면 30cm 구간이 안 올 수 있음 → `AVOID=45` 로 보거나 camera `-l`(반복) 로 길게.
+- **트랙에서 볼 것:** 실제 꺾인 각도(A), 옆으로 비켜 난 거리(T), 복귀 때 상자 침(S), 피하기 시작 거리(DIST) → 대시보드에서 바로 고쳐 다시 시험. 조정표는 [TRACK_RUN.md §4](TRACK_RUN.md). 회피를 끄려면 `AVOID=0` (예전처럼 정지).
+- 코너 근처 장애물은 시험한 적 없음 → 직선에서만 회피 시작하게 해 둠.
+
 ### 다음 할 일 (우선순위)
-1. **장애물 회피 (왼쪽 차로 변경 → 지나가기 → 오른쪽 복귀)** — 지금 할 일.
-   - 이미 있는 것: `obstacle_mission`(초음파 25cm 정지 / 35cm 해제), `decision_service` 의 차로 명령 칸(`RB_LANE_CMD_*`), `lane_mission -T inner`(노란선을 오른쪽 경계로 보는 안쪽 차로 모드)와 주행 중 차로 전환(`set_lane`).
-   - 없는 것: 넘어가기→지나가기→돌아오기 순서 제어. 장애물 크기를 모르므로 "언제 다 지나갔는지" 판단 방법이 핵심.
+1. **장애물 회피 트랙 시험** — 바퀴 띄우고 단계 확인 → 직선에 상자 → 탑뷰 영상과 `logs/runNN` 으로 값 조정 (§4 작업 루프 그대로).
 2. 장애물 회피가 되면 전체 시험: 한 바퀴 + 장애물 1~2개.
 3. `feature/integration` → `main` PR (규격 v2 합의 포함, [PROGRESS.md](PROGRESS.md) 참고).
 4. 제출물: 새 PC 에서 zip 빌드 확인, 보고서(구조도 `docs/architecture.svg`), 시연 영상.

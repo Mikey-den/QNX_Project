@@ -137,6 +137,10 @@ enum rb_decision_state {
     RB_STATE_STOP_NO_OBSTACLE_DATA, /* 장애물 미션 응답 없음 -> 안전 정지 */
     RB_STATE_START,           /* v2: 출발 구간 - 주행하지만 출발 정지선은 세지 않음 */
     RB_STATE_FINISHED,        /* v2: 정해진 수의 정지선을 지나 도착 -> 정지 (rbctl start 로 새 주행) */
+    /* 장애물 회피 (2026-12-11 추가, 뒤에 붙여 기존 번호 그대로) */
+    RB_STATE_AVOID_OUT,       /* 앞 장애물 -> 왼쪽으로 비켜 나가는 중 */
+    RB_STATE_AVOID_PASS,      /* 비켜 난 채 직진 (장애물 옆) */
+    RB_STATE_AVOID_BACK,      /* 원래 차로로 돌아오는 중 */
 };
 
 typedef struct {

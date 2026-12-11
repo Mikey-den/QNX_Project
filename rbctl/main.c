@@ -16,8 +16,8 @@
 static const char *st_name(int s)
 {
     static const char *n[] = { "IDLE", "RUN", "STOP_OBSTACLE", "STOP_NO_LANE", "STOP_NO_OBSTACLE_DATA",
-                               "START", "FINISHED" };
-    return s >= 0 && s < 7 ? n[s] : "?";
+                               "START", "FINISHED", "AVOID_OUT", "AVOID_PASS", "AVOID_BACK" };
+    return s >= 0 && s < 10 ? n[s] : "?";
 }
 
 static int run_ctrl(int on)

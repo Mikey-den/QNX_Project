@@ -9,6 +9,8 @@
  *     stack_stop              -> ~/rb/stop_track.sh 실행
  *     servo / cam_save        -> 카메라 각도: control_service 에 RB_MSG_SERVO_CMD / ~/rb/camera.conf 에 저장
  *                                (run_track.sh 가 켤 때 camera.conf 의 TILT, PAN, OFFSET 을 적용 = 항상 같은 각도)
+ *     avoid_save              -> 장애물 회피 단계(각도·시간) ~/rb/avoid.conf 에 저장.
+ *                                decision 이 1초마다 파일을 보고 바로 적용 (자율주행을 다시 켤 필요 없음, 12-11)
  *   스크립트 실행은 몇 초 걸리므로 별도 스레드에서 한다 (웹 서버가 멈추지 않게).
  */
 #include <sys/wait.h>
@@ -23,8 +25,8 @@ static volatile int    busy;           /* 스크립트 실행 중 */
 static const char *state_name(int s)
 {
     static const char *n[] = { "IDLE", "RUN", "STOP_OBSTACLE", "STOP_NO_LANE", "STOP_NO_OBSTACLE_DATA",
-                               "START", "FINISHED" };
-    return s >= 0 && s < 7 ? n[s] : "?";
+                               "START", "FINISHED", "AVOID_OUT", "AVOID_PASS", "AVOID_BACK" };
+    return s >= 0 && s < 10 ? n[s] : "?";
 }
 
 /* ---------------- 카메라 각도 고정값 (rb_dir/camera.conf: TILT= PAN= OFFSET=) ---------------- */
@@ -42,6 +44,28 @@ static void cam_conf_load(void)
         if (sscanf(line, "TILT=%d", &v) == 1 && v >= 0 && v <= 180) view.saved_tilt = v;
         else if (sscanf(line, "PAN=%d", &v) == 1 && v >= 0 && v <= 180) view.saved_pan = v;
         else if (sscanf(line, "OFFSET=%f", &o) == 1 && o > -1 && o < 1) view.saved_offset = o;
+    }
+    fclose(f);
+}
+
+/* ---------------- 장애물 회피 설정 (rb_dir/avoid.conf, decision_service -P) ---------------- */
+const char *const AVOID_KEYS[11] = { "DIST", "SPEED", "A1", "T1", "A2", "T2", "S", "A3", "T3", "A4", "T4" };
+static const int AVOID_DEF[11] = { 30, 70, 55, 1000, 55, 1000, 0, 55, 1000, 55, 1000 };   /* run_track.sh 기본값과 같게 */
+static const int AVOID_MIN[11] = { 5, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+static const int AVOID_MAX[11] = { 150, 255, 120, 5000, 120, 5000, 10000, 120, 5000, 120, 5000 };
+
+static void avoid_conf_load(void)
+{
+    char path[300], line[96];
+    snprintf(path, sizeof(path), "%s/avoid.conf", rb_dir);
+    memcpy(view.av, AVOID_DEF, sizeof(view.av));
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    while (fgets(line, sizeof(line), f)) {
+        char key[8]; int v;
+        if (line[0] == '#' || sscanf(line, " %7[A-Z0-9] = %d", key, &v) != 2) continue;
+        for (int i = 0; i < 11; i++)
+            if (!strcmp(key, AVOID_KEYS[i]) && v >= AVOID_MIN[i] && v <= AVOID_MAX[i]) view.av[i] = v;
     }
     fclose(f);
 }
@@ -221,6 +245,36 @@ void monitor_cam_save(void)
     fprintf(stderr, "[monitor] %s\n", view.msg);
 }
 
+void monitor_avoid_save(const int in[11])
+{
+    int v[11];
+    for (int i = 0; i < 11; i++)
+        v[i] = in[i] < AVOID_MIN[i] ? AVOID_MIN[i] : in[i] > AVOID_MAX[i] ? AVOID_MAX[i] : in[i];
+    char path[300], tmp[310];
+    snprintf(path, sizeof(path), "%s/avoid.conf", rb_dir);
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    FILE *f = fopen(tmp, "w");
+    int ok = f != NULL;
+    if (ok) {
+        ok = fprintf(f, "# 장애물 회피 설정 (대시보드에서 저장). decision 이 1초마다 보고 바로 적용 (회피 동작 중이면 끝난 뒤)\n"
+                        "# DIST 시작 거리 cm, SPEED 회피 속도, A=각도(도) T=시간(ms), S=직진 ms(0=없음)\n"
+                        "# ① 처음 왼쪽 A1/T1  ② 일직선 오른쪽 A2/T2  ③ 직진 S  ④ 복귀 오른쪽 A3/T3  ⑤ 일직선 왼쪽 A4/T4\n") > 0;
+        for (int i = 0; ok && i < 11; i++)
+            ok = fprintf(f, "%s=%d\n", AVOID_KEYS[i], v[i]) > 0;
+        if (fclose(f) != 0) ok = 0;
+    }
+    if (!ok || rename(tmp, path) != 0) {
+        set_msg("%s", "회피 설정 저장 실패");
+        return;
+    }
+    pthread_mutex_lock(&lock);
+    memcpy(view.av, v, sizeof(view.av));
+    snprintf(view.msg, sizeof(view.msg), "회피 설정 저장: %dcm 속도%d | %d°/%dms %d°/%dms 직진%dms %d°/%dms %d°/%dms (1초 안에 적용)",
+             v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10]);
+    pthread_mutex_unlock(&lock);
+    fprintf(stderr, "[monitor] %s\n", view.msg);
+}
+
 void monitor_get(monitor_view_t *out)
 {
     pthread_mutex_lock(&lock);
@@ -238,6 +292,7 @@ int monitor_init(const char *dir)
     snprintf(view.state, sizeof(view.state), "꺼짐");
     snprintf(view.msg, sizeof(view.msg), "모니터 모드: %s", rb_dir);
     cam_conf_load();
+    avoid_conf_load();
     view.cam_tilt = view.saved_tilt;     /* 자율주행이 켜져 있으면 control_service 가 이 값으로 맞춰 둔 상태 */
     view.cam_pan = view.saved_pan;
     fprintf(stderr, "[monitor] 모니터 모드 - 하드웨어는 자율주행 프로세스가 사용. 스크립트 위치 %s\n", rb_dir);

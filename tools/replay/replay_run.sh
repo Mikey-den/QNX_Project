@@ -10,6 +10,8 @@
 # - 결과: 결과폴더/lane.csv, lane.log, frames/ -> PC 로 가져와 tools/analysis/corner_table.py 로 비교.
 # - 재생은 열린 루프(차가 실제로 움직이지 않음)라 "조향이 바뀌었는지"만 확인할 수 있다.
 #   실제 주행에서만 생기는 색 잡음(가짜 노란 점 등)은 재현되지 않는다.
+# - AVOID=40 sh replay_run.sh ... : 장애물 회피 단계 시험. 가짜 센서의 초음파(10~100cm 를 10초 주기로 오감)로
+#   decision 이 회피 시간 동작(①~⑤)을 돈다 (결과폴더/decision.log). 재생이라 차가 실제로 움직이지는 않음.
 # - 가끔 lane.csv 가 비어 나옴(카메라가 lane 구독 전에 끝남). 그러면 한 번 더 실행.
 
 SEQ=$1; O=$2; B=${3:-lane_mission_g}; EXTRA=$4
@@ -23,16 +25,21 @@ LANE_OPT="-s 65 -p 1.0 -k 0.8 -i 0.3 -d 0.05 -g 0.4 -e 0.65 -a 0.40 -z 0.25 -c 1
 
 rm -rf "$O"; mkdir -p "$O"
 ./control_service_g -n -C > "$O/control.log" 2>&1 &       # -n: 모터 안 씀, -C: 서보 안 건드림
-./decision_service_g -O -a -L 0 > "$O/decision.log" 2>&1 & # 장애물 끔, 바로 주행, 도착 판단 끔
+if [ -n "$AVOID" ]; then                                    # 회피 시험: 장애물 켬 + 회피
+    ./decision_service_g -a -L 0 -V "$AVOID" -W 70 ${AVCONF:+-P "$AVCONF"} > "$O/decision.log" 2>&1 &   # AVCONF=~/rb/avoid.conf 면 단계 설정도
+else
+    ./decision_service_g -O -a -L 0 > "$O/decision.log" 2>&1 & # 장애물 끔, 바로 주행, 도착 판단 끔
+fi
 ./sensor_service_g -f > "$O/sensor.log" 2>&1 &            # 가짜 센서
 sleep 2
+[ -n "$AVOID" ] && ./obstacle_mission_g -s 12 -r 20 > "$O/obstacle.log" 2>&1 &
 ./camera_service_g -p "$SEQ" -R > "$O/camera.log" 2>&1 &
 ./$B $LANE_OPT $EXTRA -l "$O/lane.csv" -r "$O/frames" -R 10 > "$O/lane.log" 2>&1 &
 
 i=0
 while pidin -F "%N" 2>/dev/null | grep -q camera_service_g && [ $i -lt 180 ]; do sleep 1; i=$((i + 1)); done
 slay -s SIGTERM -f "$B"; sleep 1          # SIGTERM 이어야 lane.csv 가 끝까지 저장됨
-slay -f decision_service_g sensor_service_g camera_service_g
+slay -f decision_service_g sensor_service_g camera_service_g obstacle_mission_g 2>/dev/null
 slay -s SIGTERM -f control_service_g; sleep 1
 
 N=$(($(wc -l < "$O/lane.csv" 2>/dev/null || echo 1) - 1))
