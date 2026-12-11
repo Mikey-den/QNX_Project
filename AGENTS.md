@@ -162,6 +162,7 @@ for p in control_service decision_service sensor_service camera_service lane_mis
 - **v1 = 커밋 a94fdfb**: 코너 확정(SPEED 85 기준) + 장애물 회피 시간 동작 + 대시보드 회피 설정 카드. 이 뒤로 속도 120 시험 시작.
 - **v1 때 값 (대시보드·설정 파일):** 대시보드 속도 **85**, 회피 설정 **시작 30cm · 회피 속도 70 · ①②④⑤ 모두 55도 1000ms · ③ 직진 0**, 카메라 125/82 (`camera.conf`), 나머지는 v1 의 `run_track.sh` 기본값 (`KP 1.0 KH 0.8 KD 0.05 KI 0.3 KS 0.4 LOOKE 0.65 LOOKF 0.40 HDZ 0.25 CDELAY 150 SMAX 0.5 TRIM 1.0,0.9`).
   → **실행 파일을 새로 올리지 않고 대시보드 값만 바꿨다면, 위 값으로 대시보드에서 되돌리면 v1 그대로.**
+- **파이에서 바로 되돌리기:** 파이 `~/rb/v1/` 에 v1 실행 파일 7개·스크립트·`camera.conf`·`avoid.conf`·대시보드가 복사돼 있음 (12-11, git v1 빌드와 같은 것 확인). 자율주행을 끈 뒤 `sh ~/rb/v1/restore.sh` → 대시보드 속도 칸 85. 덮기 전 파일은 `~/rb/before_v1_restore/`. (스크립트 원본: [tools/track/restore_v1.sh](tools/track/restore_v1.sh))
 - **코드까지 되돌릴 때 (PC):** `git fetch --tags && git switch -c from-v1 v1` (또는 보기만: `git checkout v1`) → 7개 + 대시보드 빌드 → §4-6 처럼 파이에 올림 (올리기 전 `.bak_*` 백업).
   대시보드: `make -C dashboard CC="qcc -Vgcc_ntoaarch64le"` → `~/dashboard/raspbot_dash`, `dashboard.html` 덮고 모니터 모드 다시 띄우기 ([dashboard/README.md](dashboard/README.md)).
 
