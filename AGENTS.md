@@ -1,6 +1,6 @@
 # AGENTS.md — AI 에이전트(및 사람)용 인수인계 안내
 
-> **마지막 업데이트: 2026-12-11** (C 담당 → 팀원 인수인계)
+> **마지막 업데이트: 2026-12-11** (C 담당 → 팀원 인수인계) · **버전1 = git 태그 `v1`** (되돌리는 법 §6)
 > 이 저장소에서 일하는 AI 코딩 에이전트(Claude Code, Codex, Cursor 등)는 **이 파일을 먼저 읽고** 시작하세요.
 > 사람도 이 파일 하나로 "지금 어디까지 왔고, 다음에 뭘 하면 되는지" 알 수 있게 썼습니다.
 > 답변·문서·커밋 메시지는 **한국어**로 씁니다 (팀 규칙).
@@ -157,6 +157,13 @@ for p in control_service decision_service sensor_service camera_service lane_mis
 - **재생 시험:** `AVOID=30 AVCONF=$HOME/rb/avoid.conf sh ~/rb/replay_run.sh 녹화 결과폴더` → 가짜 초음파(10~100cm, 10초 주기)로 동작이 돎 (`AVCONF` 없으면 기본 55도 1초). 녹화가 짧으면 30cm 구간이 안 올 수 있음 → `AVOID=45` 로 보거나 camera `-l`(반복) 로 길게.
 - **트랙에서 볼 것:** 실제 꺾인 각도(A), 옆으로 비켜 난 거리(T), 복귀 때 상자 침(S), 피하기 시작 거리(DIST) → 대시보드에서 바로 고쳐 다시 시험. 조정표는 [TRACK_RUN.md §4](TRACK_RUN.md). 회피를 끄려면 `AVOID=0` (예전처럼 정지).
 - 코너 근처 장애물은 시험한 적 없음 → 직선에서만 회피 시작하게 해 둠.
+
+### 버전1 (git 태그 `v1`, 2026-12-11) — 언제든 여기로 되돌리기
+- **v1 = 커밋 a94fdfb**: 코너 확정(SPEED 85 기준) + 장애물 회피 시간 동작 + 대시보드 회피 설정 카드. 이 뒤로 속도 120 시험 시작.
+- **v1 때 값 (대시보드·설정 파일):** 대시보드 속도 **85**, 회피 설정 **시작 30cm · 회피 속도 70 · ①②④⑤ 모두 55도 1000ms · ③ 직진 0**, 카메라 125/82 (`camera.conf`), 나머지는 v1 의 `run_track.sh` 기본값 (`KP 1.0 KH 0.8 KD 0.05 KI 0.3 KS 0.4 LOOKE 0.65 LOOKF 0.40 HDZ 0.25 CDELAY 150 SMAX 0.5 TRIM 1.0,0.9`).
+  → **실행 파일을 새로 올리지 않고 대시보드 값만 바꿨다면, 위 값으로 대시보드에서 되돌리면 v1 그대로.**
+- **코드까지 되돌릴 때 (PC):** `git fetch --tags && git switch -c from-v1 v1` (또는 보기만: `git checkout v1`) → 7개 + 대시보드 빌드 → §4-6 처럼 파이에 올림 (올리기 전 `.bak_*` 백업).
+  대시보드: `make -C dashboard CC="qcc -Vgcc_ntoaarch64le"` → `~/dashboard/raspbot_dash`, `dashboard.html` 덮고 모니터 모드 다시 띄우기 ([dashboard/README.md](dashboard/README.md)).
 
 ### 다음 할 일 (우선순위)
 1. **장애물 회피 트랙 시험** — 바퀴 띄우고 단계 확인 → 직선에 상자 → 탑뷰 영상과 `logs/runNN` 으로 값 조정 (§4 작업 루프 그대로).
