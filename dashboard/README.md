@@ -35,10 +35,13 @@ make CC="qcc -Vgcc_ntoaarch64le"
   ```powershell
   scp -r -o MACs=hmac-sha2-512 C:\Users\limki\qnx800\target\qnx\usr\include\camera qnxuser@192.168.137.2:dashboard/include/
   ```
-  그다음 파이에서 `cd ~/dashboard && make` 를 실행합니다.
-- 헤더 없이 빌드하려면 `make CAMERA=0` 을 씁니다. 카메라 기능만 꺼지고 나머지는 동작합니다.
+  그다음 파이에서 `cd ~/dashboard && make -f Makefile.pi` 를 실행합니다.
+- 헤더 없이 빌드하려면 `make -f Makefile.pi CAMERA=0` 을 씁니다. 카메라 기능만 꺼지고 나머지는 동작합니다.
 
-직접 명령으로 빌드: `gcc -O2 -Wall -std=gnu11 -I./include -o raspbot_dash main.c motor.c sensors.c camera.c web.c -lsocket -lcamapi`
+직접 명령으로 빌드: `gcc -O2 -Wall -std=gnu11 -I./include -o raspbot_dash main.c motor.c sensors.c camera.c web.c monitor.c -lsocket -lcamapi`
+
+> 12-12: 이 폴더도 다른 프로세스처럼 **Momentics C 프로젝트**가 됨. PC 에서는 `make` (또는 Momentics Build) → `aarch64/o-le-g/raspbot_dash_g` 를 파이 `~/dashboard/raspbot_dash` 로 올림.
+> 파이에서 직접 빌드할 때는 위의 `make` 대신 `make -f Makefile.pi` (`CAMERA=0` 도 같음).
 
 ## 파이로 복사
 
@@ -49,7 +52,7 @@ ssh -m hmac-sha2-512 qnxuser@192.168.137.2 "mkdir -p dashboard"
 ```powershell
 scp -o MACs=hmac-sha2-512 raspbot_dash dashboard.html qnxuser@192.168.137.2:dashboard/
 ```
-파이에서 빌드하는 경우에는 바이너리 대신 `*.c *.h Makefile dashboard.html`을 복사합니다.
+파이에서 빌드하는 경우에는 바이너리 대신 `*.c *.h Makefile.pi dashboard.html`을 복사합니다.
 
 ## 실행
 

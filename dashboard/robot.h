@@ -93,7 +93,7 @@ typedef struct {
     int  width, height; /* 전송 해상도 */
     int  src_w, src_h, src_type;
     double fps;
-    char err[96];
+    char err[128];
 } camera_status_t;
 
 int  camera_init(int enable, int unit);   /* unit <= 0 이면 기본값 */
@@ -119,7 +119,7 @@ typedef struct {
     int    left, right, ctl_timeout, i2c_ok;
     float  us_cm;
     int    line[4];
-    char   msg[200];                     /* 마지막 버튼 동작 결과 */
+    char   msg[288];                     /* 마지막 버튼 동작 결과 */
     int    cam_tilt, cam_pan;            /* 지금 카메라 서보 각도 (ID1 상하, ID2 좌우) */
     int    saved_tilt, saved_pan;        /* camera.conf 에 저장된 고정값 (켜기 때 적용) */
     float  saved_offset;                 /* camera.conf 의 OFFSET (중앙 보정) */

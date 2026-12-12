@@ -155,7 +155,7 @@ static void *poll_main(void *arg)
 }
 
 /* ---------------- 버튼 동작 ---------------- */
-typedef struct { char cmd[160]; char label[32]; } job_t;
+typedef struct { char cmd[384]; char label[32]; } job_t;
 
 static void *job_main(void *arg)
 {

@@ -10,7 +10,8 @@
 ## 0. 30초 요약
 
 - **무엇:** Raspberry Pi 5 + QNX 8.0 + Yahboom Raspbot 모형차. 대회 코스 = **바깥 차로를 반시계 방향으로 한 바퀴** (왼쪽 노란 중앙선, 오른쪽 흰 바깥선). 앞에 장애물이 있으면 **왼쪽 차로로 피해 갔다가 원래 차로로 복귀** (12-11 요구. 예전 요구는 "멈췄다가 치우면 재출발").
-- **코드:** QNX 프로세스 6개 + IPC ([README.md](README.md), [ARCHITECTURE.md](ARCHITECTURE.md)). ROS 없음.
+- **코드:** QNX 프로세스 6개 + IPC ([README.md](README.md) = 제출용 개요: 폴더·스레드·우선순위·IPC 표, [ARCHITECTURE.md](docs/ARCHITECTURE.md)). ROS 없음.
+- **제출물 (12-12 정리):** 저장소 맨 위가 Momentics 워크스페이스. `python tools/make_submission.py` → `team10_final_2026.zip` (새 폴더에 풀어 8개 모두 경고 없이 빌드 확인). 12-12 에 lane_mission·decision_service 를 역할별 파일로 나눔 (로직 그대로, 재생 비교로 v2 와 같은 결과 확인. 파이에는 아직 v2 실행 파일).
 - **작업 브랜치:** **`feature/integration`** (최신). `main` 은 아직 옛날 상태. 트랙 시험이 끝나면 PR 로 합칠 예정.
 - **최종 = 버전2 (git 태그 `v2`, 2026-12-12).** 사람 평가 "완벽". 검증 주행 **run117: 137초 동안 정지 없이 7바퀴, 바퀴마다 장애물 회피 1번씩 7번 모두 성공.** 파이 `~/rb/v2/` 에 그대로 복사 + `sh ~/rb/v2/restore.sh` 로 언제든 되돌림 (§6).
 - **코너 (속도 120):** 대시보드 속도 **120**, 코너 설정 `lane.conf` = CDELAY 150 · KS 0.40 · LOOKF 0.40 · SMAX 0.50 · **CSPEED 85** (코너는 85 로 감속). lane_mission 에 속도 85 초과 시간 값 보정, 코너 HOLD 0.7초, 코너 감속, 코너 출구 감쇠·오른쪽 치우침·빨리 풀기 (12-11~12, run76~108, §5). 모든 코너 출구 e +0.19 안. 카메라 125/82, `TRIM` 1.0,0.9.
@@ -22,31 +23,44 @@
 | 문서 | 내용 |
 |---|---|
 | **AGENTS.md** (이 파일) | 현재 상태, 작업 루프, 함정, 다음 할 일 |
-| [TRACK_RUN.md](TRACK_RUN.md) | 현장 절차(접속→켜기→출발→정지), 설정값 표, **§4 튜닝 표 + 주행별 튜닝 기록(run05~run42)** ← 무엇을 왜 바꿨는지 전부 여기 |
-| [PROGRESS.md](PROGRESS.md) | 전체 진행 상황, 하드웨어 상태, 남은 문제 |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | 프로세스·IPC 구조, 메시지 규격 |
+| [TRACK_RUN.md](docs/TRACK_RUN.md) | 현장 절차(접속→켜기→출발→정지), 설정값 표, **§4 튜닝 표 + 주행별 튜닝 기록(run05~run42)** ← 무엇을 왜 바꿨는지 전부 여기 |
+| [PROGRESS.md](docs/PROGRESS.md) | 전체 진행 상황, 하드웨어 상태, 남은 문제 |
+| [ARCHITECTURE.md](docs/ARCHITECTURE.md) | 프로세스·IPC 구조, 메시지 규격 |
 | [tools/replay/README.md](tools/replay/README.md) | 녹화 재생 시험, CSV 열 설명 |
-| [TEAM_GIT_GUIDE.md](TEAM_GIT_GUIDE.md) | 팀 git 사용법 |
-| [RPI_SETUP_NOTES.md](RPI_SETUP_NOTES.md) | 파이 설정 메모 |
+| [TEAM_GIT_GUIDE.md](docs/TEAM_GIT_GUIDE.md) | 팀 git 사용법 |
+| [RPI_SETUP_NOTES.md](docs/RPI_SETUP_NOTES.md) | 파이 설정 메모 |
 
 ## 2. 저장소 지도
 
 ```
 camera_service/    ① 카메라 -> 공유 메모리 (640x360 바로 선 영상). -p 파일: 녹화 재생, -R: 회전 안 함
 sensor_service/    ② 초음파·라인·IR. -f: 가짜 센서
-lane_mission/      ③ 차선 인식 + 조향  ← 지금 튜닝 중인 곳
-  main.c             경로 선택(build_path) · 조향 법칙 · 속도 · CSV 기록. 맨 위 주석에 전체 흐름 설명
+(저장소 맨 위 = Momentics 워크스페이스. 프로세스 폴더 8개가 각각 Momentics C 프로젝트, 12-12 역할별로 파일 나눔)
+camera_service/    ① 카메라 -> 공유 메모리 (640x360 바로 선 영상). -p 파일: 녹화 재생, -R: 회전 안 함
+sensor_service/    ② 초음파·라인·IR. -f: 가짜 센서
+lane_mission/      ③ 차선 인식 + 조향. main.c 맨 위 주석에 스레드·파일·전체 흐름
+  main.c             명령줄, 카메라 구독(펄스 + 공유메모리), 프레임 루프, decision 으로 전송
   lane_preview.c     팀원 A 의 검출기 (HSV 노랑/흰색, 24개 띠 sliding window)
-  lane_rec.c         주행 프레임 jpg 저장
+  lane_path.c        차로 모델·차로폭, 목표 경로 고르기(build_path), 직선 맞추기(fit_path)
+  lane_ctrl.c        조향 법칙·속도 (코너 진입 지연, 출구 감쇠·치우침·빨리 풀기, SMAX, 변화 한계, HOLD, 코너 감속) ← 코너 튜닝은 여기
+  lane_log.c         프레임마다 CSV 한 줄
+  lane_rec.c         주행 프레임 jpg 저장 스레드 (우선순위 10)
 obstacle_mission/  ④ 초음파로 장애물 정지/해제 판단
-decision_service/  ⑤ 최종 판단 (IDLE/START/RUN/STOP_OBSTACLE/STOP_NO_LANE/FINISHED)
+decision_service/  ⑤ 최종 판단. decision.h = 스레드끼리 나눠 쓰는 상태(dec_lock)
+  main.c             요청 수신 서버 스레드 (25)
+  decide.c           50Hz 판단 루프 스레드 (30): IDLE/START/RUN/STOP_*/AVOID_*/FINISHED -> control
+  avoid.c            장애물 회피 ①~⑤, avoid.conf 읽기 ← 회피 튜닝은 여기 (값은 대시보드)
+  stopline.c         정지선 카운트 스레드 (30)
 control_service/   ⑥ 모터·서보. 바퀴 혼합: 왼쪽 = sp*(1+steer), 오른쪽 = sp*(1-steer)
 rbctl/             명령줄 도구 (start/stop/status/watch/sensor/drive)
-common/include/    rb_msg.h (메시지 규격), rb_ipc.h
-dashboard/         브라우저 대시보드 (파이 :8080). 모니터 모드 -M 은 부팅 때 자동 실행
-tools/track/       run_track.sh(전부 켜기, 모든 튜닝 기본값이 여기), stop_track.sh, wifi_fix.sh
+common/include/    rb_msg.h (메시지 규격), rb_ipc.h (IPC 도우미), rb_config.h (스레드 우선순위 표)
+dashboard/         브라우저 대시보드 (파이 :8080). 모니터 모드 -M 은 부팅 때 자동 실행. Makefile = QNX 프로젝트, Makefile.pi = 파이에서 직접 빌드
+docs/              ARCHITECTURE.md, TRACK_RUN.md(튜닝 기록), PROGRESS.md, RPI_SETUP_NOTES.md, TEAM_GIT_GUIDE.md, architecture.svg, hardware/(사진)
+tools/track/       run_track.sh(전부 켜기, 모든 튜닝 기본값이 여기), stop_track.sh, wifi_fix.sh, restore_v1/v2.sh, v2/(최종 설정)
 tools/replay/      frames_to_nv12seq.py(주행 프레임 -> 재생 파일), replay_run.sh(파이에서 재생), overlay*.py, summarize.py
 tools/analysis/    video_sheet.py(탑뷰 영상 타일), frame_sheet.py(차 카메라 프레임 타일), corner_table.py(구간 값 표)
+tools/make_submission.py  제출용 team10_final_2026.zip 만들기 (git 관리 파일만, 큰 영상 뺌)
+tools/lane_preview_prototype/  팀원 A 의 검출기 시제품 (예전 lane_mission/preview, 빌드 대상 아님)
 replay_results/    주행 기록·재생 결과 (git 제외, 각자 PC 에만)
 ```
 
@@ -57,15 +71,16 @@ QNX SDP 8.0 이 PC 에 설치돼 있어야 합니다 (경로는 PC마다 다름.
 ```bash
 source ~/qnx800/qnxsdp-env.sh          # 예: /c/Users/<이름>/qnx800/qnxsdp-env.sh
 make -C lane_mission                    # -> lane_mission/aarch64/o-le-g/lane_mission_g
-for p in control_service decision_service sensor_service camera_service lane_mission obstacle_mission rbctl; do make -C $p; done
+for p in control_service decision_service sensor_service camera_service lane_mission obstacle_mission rbctl dashboard; do make -C $p; done
+# 대시보드 결과는 dashboard/aarch64/o-le-g/raspbot_dash_g -> 파이 ~/dashboard/raspbot_dash 로 올림
 ```
 - 경고 없이 빌드돼야 합니다. 빌드 결과물(`*_g`, `o-le-g/*`)은 git 에서 제외됩니다.
 - Momentics IDE 로 열어도 되지만 `.metadata/` 는 올리지 마세요.
 
 ### 파이 접속
 - 계정 `qnxuser`. **SSH 는 MAC 옵션이 꼭 필요**: `ssh -m hmac-sha2-512 qnxuser@<파이주소>` (scp 는 `-o MACs=hmac-sha2-512`)
-- 주소: 휴대폰 핫스팟 `Asdf` 에 붙으면 DHCP 주소 (12-07 기준 `10.21.80.175`, 바뀔 수 있음), 랜선이면 `192.168.137.2`. 자세한 건 [TRACK_RUN.md §1](TRACK_RUN.md).
-- **Windows 기본 ssh(PowerShell)는 `Corrupted MAC` 오류가 날 수 있음 → Git Bash 의 ssh 를 쓸 것** ([RPI_SETUP_NOTES.md](RPI_SETUP_NOTES.md)).
+- 주소: 휴대폰 핫스팟 `Asdf` 에 붙으면 DHCP 주소 (12-07 기준 `10.21.80.175`, 바뀔 수 있음), 랜선이면 `192.168.137.2`. 자세한 건 [TRACK_RUN.md §1](docs/TRACK_RUN.md).
+- **Windows 기본 ssh(PowerShell)는 `Corrupted MAC` 오류가 날 수 있음 → Git Bash 의 ssh 를 쓸 것** ([RPI_SETUP_NOTES.md](docs/RPI_SETUP_NOTES.md)).
 - **처음 한 번 (새 PC): SSH 키 등록.** 키가 없으면 에이전트의 비대화식 ssh 가 비밀번호에서 막힙니다. 사람이 Git Bash 에서 직접:
   ```bash
   ssh-keygen -t ed25519            # 키가 없을 때만, 엔터 연타
@@ -119,7 +134,7 @@ for p in control_service decision_service sensor_service camera_service lane_mis
    cat lane_mission/aarch64/o-le-g/lane_mission_g | ssh ... 'cat > ~/rb/lane_mission_g'
    cat tools/track/run_track.sh | ssh ... 'cat > ~/rb/run_track.sh'
    ```
-7. **기록:** [TRACK_RUN.md §4](TRACK_RUN.md) "튜닝 기록" 끝에 `- runNN (설정): 증상. 원인. 수정. 재생 비교: 전 → 후.` 한 줄 추가. 설정 기본값을 바꿨으면 §2-B 표와 `run_track.sh` 머리 주석도 같이.
+7. **기록:** [TRACK_RUN.md §4](docs/TRACK_RUN.md) "튜닝 기록" 끝에 `- runNN (설정): 증상. 원인. 수정. 재생 비교: 전 → 후.` 한 줄 추가. 설정 기본값을 바꿨으면 §2-B 표와 `run_track.sh` 머리 주석도 같이.
 8. 사람에게: 무엇을 봤고, 무엇을 바꿨고, **트랙에서 아직 검증 안 된 것**이 뭔지, 다음 주행에서 증상별로 어떤 값을 바꾸면 되는지(예: `SMAX=0.6`) 알려 주기.
 
 ## 5. lane_mission 조향 — 알아야 할 것
@@ -164,7 +179,7 @@ for p in control_service decision_service sensor_service camera_service lane_mis
 - **안전:** 동작 중엔 lane 의 valid 를 안 봄(비스듬하면 차선이 안 보이는 게 정상), lane 메시지가 끊기면 정지. `obstacle_mission` 정지(`STOPCM` 12cm)는 그대로 — 정지 동안은 시간을 세지 않고, 해제되면 그 단계 남은 시간부터.
 - **폐기한 것 (12-11):** ① 차선 추종으로 차로 바꾸기(run61~63: 얕게 넘어가 노란선에 걸친 채 지나감) ② 65도 꺾고 노란선 위치로 넘었는지 판단하는 판. 관련 lane_mission 코드(차로 바꾸기 제한, 노란선 위치·옆 물체 flags, `rb_lane_req_t` 확장)는 지움. 상태 이름 `AVOID_*` 만 남김.
 - **재생 시험:** `AVOID=30 AVCONF=$HOME/rb/avoid.conf sh ~/rb/replay_run.sh 녹화 결과폴더` → 가짜 초음파(10~100cm, 10초 주기)로 동작이 돎 (`AVCONF` 없으면 기본 55도 1초). 녹화가 짧으면 30cm 구간이 안 올 수 있음 → `AVOID=45` 로 보거나 camera `-l`(반복) 로 길게.
-- **트랙에서 볼 것:** 실제 꺾인 각도(A), 옆으로 비켜 난 거리(T), 복귀 때 상자 침(S), 피하기 시작 거리(DIST) → 대시보드에서 바로 고쳐 다시 시험. 조정표는 [TRACK_RUN.md §4](TRACK_RUN.md). 회피를 끄려면 `AVOID=0` (예전처럼 정지).
+- **트랙에서 볼 것:** 실제 꺾인 각도(A), 옆으로 비켜 난 거리(T), 복귀 때 상자 침(S), 피하기 시작 거리(DIST) → 대시보드에서 바로 고쳐 다시 시험. 조정표는 [TRACK_RUN.md §4](docs/TRACK_RUN.md). 회피를 끄려면 `AVOID=0` (예전처럼 정지).
 - 코너 근처 장애물은 시험한 적 없음 → 직선에서만 회피 시작하게 해 둠.
 
 ### 버전2 (git 태그 `v2`, 2026-12-12) — 최종
@@ -180,11 +195,11 @@ for p in control_service decision_service sensor_service camera_service lane_mis
 - **코너 설정 파일 `~/rb/lane.conf` (v1 뒤에 생김):** 대시보드 '코너 주행 설정' 카드가 씀. 'v1 값 넣기' 버튼 = 150 / 0.4 / 0.40 / 0.5 / 85(코너 속도, 85 이하 속도에선 효과 없음). restore.sh 는 이 파일을 치움.
 - **파이에서 바로 되돌리기:** 파이 `~/rb/v1/` 에 v1 실행 파일 7개·스크립트·`camera.conf`·`avoid.conf`·대시보드가 복사돼 있음 (12-11, git v1 빌드와 같은 것 확인). 자율주행을 끈 뒤 `sh ~/rb/v1/restore.sh` → 대시보드 속도 칸 85. 덮기 전 파일은 `~/rb/before_v1_restore/`. (스크립트 원본: [tools/track/restore_v1.sh](tools/track/restore_v1.sh))
 - **코드까지 되돌릴 때 (PC):** `git fetch --tags && git switch -c from-v1 v1` (또는 보기만: `git checkout v1`) → 7개 + 대시보드 빌드 → §4-6 처럼 파이에 올림 (올리기 전 `.bak_*` 백업).
-  대시보드: `make -C dashboard CC="qcc -Vgcc_ntoaarch64le"` → `~/dashboard/raspbot_dash`, `dashboard.html` 덮고 모니터 모드 다시 띄우기 ([dashboard/README.md](dashboard/README.md)).
+  대시보드: `make -C dashboard` → `dashboard/aarch64/o-le-g/raspbot_dash_g` 를 `~/dashboard/raspbot_dash` 로 (v1·v2 태그 때는 `make -C dashboard CC="qcc -Vgcc_ntoaarch64le"` → `dashboard/raspbot_dash`), `dashboard.html` 덮고 모니터 모드 다시 띄우기 ([dashboard/README.md](dashboard/README.md)).
 
 ### 다음 할 일 (우선순위)
 1. ~~장애물 회피 트랙 시험~~ · ~~한 바퀴 + 장애물 전체 시험~~ — 12-12 끝 (v2, run117).
-3. `feature/integration` → `main` PR (규격 v2 합의 포함, [PROGRESS.md](PROGRESS.md) 참고).
+3. `feature/integration` → `main` PR (규격 v2 합의 포함, [PROGRESS.md](docs/PROGRESS.md) 참고).
 4. 제출물: 새 PC 에서 zip 빌드 확인, 보고서(구조도 `docs/architecture.svg`), 시연 영상.
 
 ## 7. 꼭 지킬 것 (안전·보안)

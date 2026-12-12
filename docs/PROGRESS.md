@@ -2,7 +2,7 @@
 
 > **마지막 업데이트: 2026-12-09** (C 담당 작업 기준)
 >
-> **👉 최신 인수인계는 [AGENTS.md](AGENTS.md)** 에 있습니다 (12-07~09 트랙 튜닝 결과, 작업 루프, 다음 할 일). 아래 12-02 인수인계는 그 전 상태입니다.
+> **👉 최신 인수인계는 [AGENTS.md](../AGENTS.md)** 에 있습니다 (12-07~09 트랙 튜닝 결과, 작업 루프, 다음 할 일). 아래 12-02 인수인계는 그 전 상태입니다.
 > 작업할 때마다 이 파일의 해당 칸을 고치고 날짜를 바꿔 주세요. 처음이면 이 파일 → [ARCHITECTURE.md](ARCHITECTURE.md) 순서로 읽으면 됩니다.
 
 ## 🔁 인수인계 (2026-12-02) — 이어서 할 사람은 여기부터
@@ -16,7 +16,7 @@ git fetch && git switch feature/integration
 | 항목 | 상태 |
 |---|---|
 | 프로세스 6개 + 시험 도구 | ✅ 실제 하드웨어 연결, 우선순위·IPC·안전 정지 동작 확인 |
-| 차선 유지 (`lane_mission`) | ✅ A 검출기 + 조향 제어. **12-07 실제 트랙 시험 시작, run27 한 바퀴 완주.** 코너 튜닝 중 (두 번째 코너 이탈 문제, [AGENTS.md §6](AGENTS.md)) |
+| 차선 유지 (`lane_mission`) | ✅ A 검출기 + 조향 제어. **12-07 실제 트랙 시험 시작, run27 한 바퀴 완주.** 코너 튜닝 중 (두 번째 코너 이탈 문제, [AGENTS.md §6](../AGENTS.md)) |
 | 장애물 정지·재출발 | ✅ 25cm 정지 / 35cm·0.8초 후 재출발 (가짜 센서로 확인). **실물 상자 미시험** |
 | 정지선 도착 | 코드는 있음. **대회에서 정지 불필요 → 기본 꺼짐** (`LINES=0`) |
 | 안쪽 차로 모드 (회피 준비) | ✅ `-T inner`, decision 차로 명령 칸 준비. 회피 동작(넘어가기→지나가기→돌아오기)은 미구현 |
@@ -38,7 +38,7 @@ git fetch && git switch feature/integration
 3. ~~Wi-Fi 설정 재부팅 유지~~ ✅ 12-07 확인: 재부팅 후에도 Wi-Fi 4개 설정이 남아 있음. 참고로 이날 부팅은 SSH가 열리기까지 1분 넘게 걸렸으니, 켜자마자 접속이 거부되면 조금 기다리세요.
 4. **보라색 조명에서 노란선 인식 실패** (125° 녹화 69~75초): A의 HSV 색 범위 점검 필요.
 5. **규격 v2 합의**와 `main` 병합(PR): `rb_msg.h` v2(주행 단계), `RB_LANE_CMD_*`(차로 명령)
-6. **제출물:** 새 PC에서 zip 빌드 확인, 보고서(구조도 [docs/architecture.svg](docs/architecture.svg) 사용 가능), 시연 영상
+6. **제출물:** 새 PC에서 zip 빌드 확인, 보고서(구조도 [docs/architecture.svg](architecture.svg) 사용 가능), 시연 영상
 
 ### 주의
 - **재부팅은 `sudo shutdown`.** `sudo shutdown -b`는 전원을 끕니다(다시 켜려면 전원 재투입).
@@ -114,7 +114,7 @@ git fetch && git switch feature/integration
 
 - 처리 시간은 프레임당 평균 36ms(최대 41ms)로, 카메라 속도(초당 약 15장)에 충분합니다.
 - 장애물까지 켠 시험(가짜 초음파)에서 차선 주행 → 25cm 정지 → 재출발이 반복되는 것을 확인했습니다.
-- **재생 시험 방법과 결과 그림 만드는 도구:** [tools/replay/README.md](tools/replay/README.md)
+- **재생 시험 방법과 결과 그림 만드는 도구:** [tools/replay/README.md](../tools/replay/README.md)
 
 **안쪽 차로 모드 (12-02, 회피 준비):** `lane_mission -T inner|auto`, decision 차로 명령. 설명은 [ARCHITECTURE.md](ARCHITECTURE.md#차로-모드-lane_mission-장애물-회피-준비)에 있습니다. 나머지 두 녹화를 자동 전환으로 재생한 결과입니다.
 
@@ -138,7 +138,7 @@ git fetch && git switch feature/integration
   ```
 - **끄기:** `slay -f raspbot_dash`
 - **⚠️ 자율주행 프로세스 6개와 동시에 켜지 마세요.** 같은 모터와 GPIO를 씁니다.
-- 자세한 내용은 [dashboard/README.md](dashboard/README.md)에 있습니다.
+- 자세한 내용은 [dashboard/README.md](../dashboard/README.md)에 있습니다.
 
 ## 0단계 결과 (`feature/platform`, 커밋 `951e419`)
 
@@ -209,6 +209,6 @@ PR 만들기: https://github.com/hs-lim67/QNX_project/compare/main...feature/pla
 |---|---|
 | [PROGRESS.md](PROGRESS.md) | 이 문서: 어디까지 했고 다음에 뭘 할지 |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | 프로세스 구조, IPC, 안전 규칙, 우선순위, 빌드·실행, 브랜치 규칙 |
-| [dashboard/README.md](dashboard/README.md) | 대시보드 사용법, 하드웨어 테스트 순서 |
+| [dashboard/README.md](../dashboard/README.md) | 대시보드 사용법, 하드웨어 테스트 순서 |
 | [RPI_SETUP_NOTES.md](RPI_SETUP_NOTES.md) | 파이 접속, 계정, 장치 경로, 배선 |
 | [TEAM_GIT_GUIDE.md](TEAM_GIT_GUIDE.md) | git 사용법 |

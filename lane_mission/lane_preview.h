@@ -1,4 +1,4 @@
-/* lane_mission/preview/lane_preview.h (팀원 A) 의 복사본.
+/* tools/lane_preview_prototype/lane_preview.h (팀원 A) 의 복사본.
  * 통합(2026-12-02, C): 조향 제어에 쓰도록 띠별 좌표(band_y, yellow_x, white_x, center_x)를 결과에 추가.
  * 검출 알고리즘 자체는 A 의 것과 같다. A 쪽을 고치면 이 파일에도 반영할 것. */
 #ifndef LANE_PREVIEW_H

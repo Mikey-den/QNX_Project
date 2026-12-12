@@ -1,4 +1,4 @@
-/* lane_mission/preview/lane_preview.c (팀원 A) 의 복사본. 통합 변경은 "통합" 주석 참고. */
+/* tools/lane_preview_prototype/lane_preview.c (팀원 A) 의 복사본. 통합 변경은 "통합" 주석 참고. */
 #include "lane_preview.h"
 #include <math.h>
 #include <stdlib.h>

@@ -73,7 +73,7 @@ git push                         # ⑤ GitHub에 올리기
 ```
 QNX_project/
 ├─ team10_final_2026/      # Momentics 프로젝트 (소스, Makefile)
-├─ hardware_reference/     # 하드웨어 사진
+├─ docs/hardware/         # 하드웨어 사진
 ├─ RPI_SETUP_NOTES.md      # 라즈베리파이 접속/설정 메모
 └─ TEAM_GIT_GUIDE.md       # 이 문서
 ```

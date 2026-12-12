@@ -55,7 +55,7 @@ python tools/replay/overlay_video.py lane.csv 녹화.mp4 결과.mp4 [시작초 �
 - 결과 영상 위쪽 막대: 모드(색) · 시간 · 조향 · 속도. 모드 색은 PAIR 초록 / EST 연두 / YELLOW 노랑 / WHITE 흰색 / HOLD 주황 / NONE 빨강(정지)
 - 결과 영상·CSV 는 `replay_results/` 에 두면 git 에 올라가지 않음 (영상이 커서 .gitignore 처리)
 
-- 녹화 MP4: `lane_mission/preview/validation/recordings/20261202/` (프레임 번호가 nv12seq 와 1:1)
+- 녹화 MP4: `tools/lane_preview_prototype/validation/recordings/20261202/` (프레임 번호가 nv12seq 와 1:1)
 - 그림: 노란 점 = 노란선, 흰 원 = 흰선, 초록 = 목표 경로, 하늘색 화살표 = 조향 방향
 - `summarize.py` 의 구간(트랙 0~33초 등)은 바깥 트랙 녹화 기준이라 다른 녹화에서는 고쳐서 쓸 것
 - OpenCV 필요: `pip install opencv-python`

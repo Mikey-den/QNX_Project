@@ -249,7 +249,7 @@ int build_status_json(char *buf, int size)
         m.cmd = m.applied;
         m.i2c_open = v.ctl_ok; m.i2c_ok = v.ctl_ok && v.i2c_ok;
         m.pan = m.tilt = -1;
-        char st_esc[48], msg_esc[160];
+        char st_esc[48], msg_esc[320];
         json_escape(st_esc, sizeof(st_esc), v.state);
         json_escape(msg_esc, sizeof(msg_esc), v.msg);
         snprintf(autoj, sizeof(autoj),
@@ -267,7 +267,7 @@ int build_status_json(char *buf, int size)
                  v.ln[0], v.ln[1], v.ln[2], v.ln[3], v.ln[4]);
     }
 
-    char us[16], e5[16], cv[16], tc[16], i2c_err[96], cam_err[160];
+    char us[16], e5[16], cv[16], tc[16], i2c_err[96], cam_err[288];
     if (s.ultrasonic_cm > 0) snprintf(us, sizeof(us), "%.1f", s.ultrasonic_cm);
     else                     strcpy(us, "null");
     if (s.ext5v > 0)  snprintf(e5, sizeof(e5), "%.3f", s.ext5v);  else strcpy(e5, "null");
