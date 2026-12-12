@@ -113,6 +113,12 @@ static float av_deg[AV_STEPS + 1];
 static int   av_tms[AV_STEPS + 1];
 static float av_st[AV_STEPS + 1];             /* 단계별 조향 (왼쪽 -, 오른쪽 +) */
 static int   av_trig_cm, av_speed;            /* 시작 거리, 회피 속도 (avoid.conf 로 바뀜) */
+/* 오른쪽 꺾기 세기 % (avoid.conf RK, 기본 100). 오른쪽 단계(②④) 조향 = 계산값 x RK/100.
+ * 12-12 run111: 모든 단계 40도인데 ① 왼쪽은 반 차로만 비키고, ④ 오른쪽은 60도 넘게 돌아 트랙 밖을 보고,
+ * ⑤ 왼쪽(같은 조향)으로 못 되돌려 차선 없음 정지 = 같은 조향이면 오른쪽이 1.5배 넘게 셈.
+ * TRIM 1.0,0.9 로 오른쪽 바퀴 PWM 이 0.9배라, 오른쪽으로 꺾을 때 안쪽(오른쪽) 바퀴가 더 느려 거의 멈추는 쪽으로 감
+ * (왼쪽으로 꺾을 땐 바깥쪽이 오른쪽 바퀴라 덜 셈) 탓으로 보임. 대시보드에서 바로 맞춤 */
+static int   av_rk = 100;
 static struct timespec conf_mtime;
 static off_t conf_size = -1;
 
@@ -164,12 +170,12 @@ static void start_run(int on)
     near_n = 0;
 }
 
-/* 단계별 조향: "T ms 동안 A 도" (왼쪽·오른쪽 같은 계산). 1.0 넘으면 1.0. 설정을 log 에 한 줄로 */
+/* 단계별 조향: "T ms 동안 A 도" (오른쪽 단계는 x RK/100). 1.0 넘으면 1.0. 설정을 log 에 한 줄로 */
 static void avoid_apply(const char *src)
 {
     static const int dir[AV_STEPS + 1] = { 0, -1, 1, 0, 1, -1 };
-    char line[400];
-    int n = snprintf(line, sizeof(line), "%dcm 안이면, 속도 %d |", av_trig_cm, av_speed);
+    char line[480];
+    int n = snprintf(line, sizeof(line), "%dcm 안이면, 속도 %d, 오른쪽 세기 %d%% |", av_trig_cm, av_speed, av_rk);
     int clip = 0;
     for (int i = 1; i <= AV_STEPS; i++) {
         av_st[i] = 0;
@@ -179,6 +185,7 @@ static void avoid_apply(const char *src)
         }
         if (av_tms[i] > 0 && av_deg[i] > 0 && av_speed > 0) {
             float k = av_deg[i] / (AVOID_YAW_K * av_speed * (av_tms[i] / 1000.0f));
+            if (dir[i] > 0) k *= av_rk / 100.0f;     /* 오른쪽 꺾기 세기 보정 */
             if (k > 1) { k = 1; clip = 1; }
             av_st[i] = dir[i] * k;
         }
@@ -208,6 +215,7 @@ static int avoid_conf_check(int force)
     av_speed = opt_avoid_speed;
     for (int i = 1; i <= AV_STEPS; i++) { av_deg[i] = opt_avoid_deg; av_tms[i] = opt_turn_ms; }
     av_deg[3] = 0; av_tms[3] = opt_straight_ms;
+    av_rk = 100;
     const char *src = "명령줄";
     FILE *f = have ? fopen(opt_conf, "r") : NULL;
     if (f) {
@@ -219,6 +227,7 @@ static int avoid_conf_check(int force)
             if (!strcmp(key, "DIST"))       av_trig_cm = clampi(iv, 5, 150);
             else if (!strcmp(key, "SPEED")) av_speed = clampi(iv, 20, 255);
             else if (!strcmp(key, "S"))     av_tms[3] = clampi(iv, 0, 10000);
+            else if (!strcmp(key, "RK"))    av_rk = clampi(iv, 30, 200);
             else if ((key[0] == 'A' || key[0] == 'T') && key[1] >= '1' && key[1] <= '4' && !key[2]) {
                 int step = "\0\1\2\4\5"[key[1] - '0'];     /* A1/T1 -> ①, A2 -> ②, A3 -> ④, A4 -> ⑤ */
                 if (key[0] == 'A') av_deg[step] = (float)clampi(iv, 0, 120);

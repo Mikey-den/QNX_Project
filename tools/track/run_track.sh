@@ -98,6 +98,7 @@ if [ "$AVOID" != "0" ]; then
         printf '# 장애물 회피 설정 (대시보드에서 저장). decision 이 1초마다 보고 바로 적용\n' > avoid.conf
         printf 'DIST=%s\nSPEED=%s\nA1=%s\nT1=%s\nA2=%s\nT2=%s\nS=%s\nA3=%s\nT3=%s\nA4=%s\nT4=%s\n' \
             "$AVOID" "$AVSPEED" "$AVANGLE" "$AVTURN" "$AVANGLE" "$AVTURN" "$AVSTRAIGHT" "$AVANGLE" "$AVTURN" "$AVANGLE" "$AVTURN" >> avoid.conf
+        echo "RK=100" >> avoid.conf      # 오른쪽 꺾기 세기 % (12-12 run111)
     fi
     cp avoid.conf "$LOG/avoid.conf.start"   # 켤 때 값 (주행 중 바꾼 값은 decision.log 에 한 줄씩 남음)
 fi

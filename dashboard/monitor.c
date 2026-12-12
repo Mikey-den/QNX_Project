@@ -51,10 +51,10 @@ static void cam_conf_load(void)
 }
 
 /* ---------------- 장애물 회피 설정 (rb_dir/avoid.conf, decision_service -P) ---------------- */
-const char *const AVOID_KEYS[11] = { "DIST", "SPEED", "A1", "T1", "A2", "T2", "S", "A3", "T3", "A4", "T4" };
-static const int AVOID_DEF[11] = { 30, 70, 55, 1000, 55, 1000, 0, 55, 1000, 55, 1000 };   /* run_track.sh 기본값과 같게 */
-static const int AVOID_MIN[11] = { 5, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
-static const int AVOID_MAX[11] = { 150, 255, 120, 5000, 120, 5000, 10000, 120, 5000, 120, 5000 };
+const char *const AVOID_KEYS[12] = { "DIST", "SPEED", "A1", "T1", "A2", "T2", "S", "A3", "T3", "A4", "T4", "RK" };
+static const int AVOID_DEF[12] = { 30, 70, 55, 1000, 55, 1000, 0, 55, 1000, 55, 1000, 100 };   /* run_track.sh 기본값과 같게 */
+static const int AVOID_MIN[12] = { 5, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 30 };
+static const int AVOID_MAX[12] = { 150, 255, 120, 5000, 120, 5000, 10000, 120, 5000, 120, 5000, 200 };
 
 static void avoid_conf_load(void)
 {
@@ -66,7 +66,7 @@ static void avoid_conf_load(void)
     while (fgets(line, sizeof(line), f)) {
         char key[8]; int v;
         if (line[0] == '#' || sscanf(line, " %7[A-Z0-9] = %d", key, &v) != 2) continue;
-        for (int i = 0; i < 11; i++)
+        for (int i = 0; i < 12; i++)
             if (!strcmp(key, AVOID_KEYS[i]) && v >= AVOID_MIN[i] && v <= AVOID_MAX[i]) view.av[i] = v;
     }
     fclose(f);
@@ -269,10 +269,10 @@ void monitor_cam_save(void)
     fprintf(stderr, "[monitor] %s\n", view.msg);
 }
 
-void monitor_avoid_save(const int in[11])
+void monitor_avoid_save(const int in[12])
 {
-    int v[11];
-    for (int i = 0; i < 11; i++)
+    int v[12];
+    for (int i = 0; i < 12; i++)
         v[i] = in[i] < AVOID_MIN[i] ? AVOID_MIN[i] : in[i] > AVOID_MAX[i] ? AVOID_MAX[i] : in[i];
     char path[300], tmp[310];
     snprintf(path, sizeof(path), "%s/avoid.conf", rb_dir);
@@ -282,8 +282,9 @@ void monitor_avoid_save(const int in[11])
     if (ok) {
         ok = fprintf(f, "# 장애물 회피 설정 (대시보드에서 저장). decision 이 1초마다 보고 바로 적용 (회피 동작 중이면 끝난 뒤)\n"
                         "# DIST 시작 거리 cm, SPEED 회피 속도, A=각도(도) T=시간(ms), S=직진 ms(0=없음)\n"
-                        "# ① 처음 왼쪽 A1/T1  ② 일직선 오른쪽 A2/T2  ③ 직진 S  ④ 복귀 오른쪽 A3/T3  ⑤ 일직선 왼쪽 A4/T4\n") > 0;
-        for (int i = 0; ok && i < 11; i++)
+                        "# ① 처음 왼쪽 A1/T1  ② 일직선 오른쪽 A2/T2  ③ 직진 S  ④ 복귀 오른쪽 A3/T3  ⑤ 일직선 왼쪽 A4/T4\n"
+                        "# RK 오른쪽 꺾기 세기 %% (②④ 조향 x RK/100, 100 = 그대로)\n") > 0;
+        for (int i = 0; ok && i < 12; i++)
             ok = fprintf(f, "%s=%d\n", AVOID_KEYS[i], v[i]) > 0;
         if (fclose(f) != 0) ok = 0;
     }
@@ -293,8 +294,8 @@ void monitor_avoid_save(const int in[11])
     }
     pthread_mutex_lock(&lock);
     memcpy(view.av, v, sizeof(view.av));
-    snprintf(view.msg, sizeof(view.msg), "회피 설정 저장: %dcm 속도%d | %d°/%dms %d°/%dms 직진%dms %d°/%dms %d°/%dms (1초 안에 적용)",
-             v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10]);
+    snprintf(view.msg, sizeof(view.msg), "회피 설정 저장: %dcm 속도%d | %d°/%dms %d°/%dms 직진%dms %d°/%dms %d°/%dms 오른쪽%d%% (1초 안에 적용)",
+             v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11]);
     pthread_mutex_unlock(&lock);
     fprintf(stderr, "[monitor] %s\n", view.msg);
 }

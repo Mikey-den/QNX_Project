@@ -230,6 +230,7 @@ kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width
         <span class="lb">③ 직진</span><span class="h">—</span><input type="number" id="avS" min="0" max="10000" step="100"><span class="st">0=없음</span>
         <span class="lb" title="원래 차선으로 복귀">④ 오른쪽 (복귀)</span><input type="number" id="avA3" min="0" max="120"><input type="number" id="avT3" min="0" max="5000" step="100"><span class="st" id="avK3"></span>
         <span class="lb" title="다시 일직선이 되게">⑤ 왼쪽 (일직선)</span><input type="number" id="avA4" min="0" max="120"><input type="number" id="avT4" min="0" max="5000" step="100"><span class="st" id="avK4"></span>
+        <span class="lb" title="②④ 오른쪽 꺾기 조향 = 계산값 × 이 값 / 100">오른쪽 꺾기 세기 %<br><small class="st">100 = 왼쪽과 같은 조향</small></span><input type="number" id="avRK" min="30" max="200" step="5"><span class="st" style="grid-column:span 2">오른쪽이 더 많이 돌면 ↓ (run111: 같은 40도인데 오른쪽이 1.5배 넘게 돎)</span>
       </div>
       <div class="row" style="margin-top:10px">
         <button class="btn" id="avSave">저장 (바로 적용)</button>
@@ -450,7 +451,7 @@ $("lnV1").addEventListener("click", () => {
 });
 
 /* ---------------- 장애물 회피 설정 (avoid.conf) ---------------- */
-const AV_KEYS = ["DIST", "SPEED", "A1", "T1", "A2", "T2", "S", "A3", "T3", "A4", "T4"];
+const AV_KEYS = ["DIST", "SPEED", "A1", "T1", "A2", "T2", "S", "A3", "T3", "A4", "T4", "RK"];
 let avSavedV = null;
 function avShow(arr) {
   const changed = !avSavedV || arr.some((v, i) => v !== avSavedV[i]);
@@ -474,7 +475,8 @@ function avCalc() {
     const a = +$("avA" + n).value || 0, t = +$("avT" + n).value || 0;
     const el = $("avK" + n);
     if (!a || !t || !sp) { el.textContent = "건너뜀"; el.style.color = ""; continue; }
-    const k = a / (1.5 * sp * t / 1000);
+    const rk = (n === 2 || n === 3) ? (+$("avRK").value || 100) / 100 : 1;   // ②④ 오른쪽
+    const k = a / (1.5 * sp * t / 1000) * rk;
     el.textContent = k >= 1 ? "1.00 최대!" : k.toFixed(2);
     el.title = k >= 1 ? `이 속도·시간으로는 약 ${Math.round(1.5 * sp * t / 1000)}도까지만 꺾임` : "";
     el.style.color = k >= 1 ? "var(--warn)" : "";
