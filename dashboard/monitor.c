@@ -11,6 +11,8 @@
  *                                (run_track.sh 가 켤 때 camera.conf 의 TILT, PAN, OFFSET 을 적용 = 항상 같은 각도)
  *     avoid_save              -> 장애물 회피 단계(각도·시간) ~/rb/avoid.conf 에 저장.
  *                                decision 이 1초마다 파일을 보고 바로 적용 (자율주행을 다시 켤 필요 없음, 12-11)
+ *     lane_save               -> 코너 값(CDELAY KS LOOKF SMAX) ~/rb/lane.conf 에 저장. run_track.sh 가 켤 때 읽음
+ *                                (lane_mission 은 시작 옵션으로만 받음 -> 자율주행 끄고 다시 켜야 적용, 12-11)
  *   스크립트 실행은 몇 초 걸리므로 별도 스레드에서 한다 (웹 서버가 멈추지 않게).
  */
 #include <sys/wait.h>
@@ -66,6 +68,28 @@ static void avoid_conf_load(void)
         if (line[0] == '#' || sscanf(line, " %7[A-Z0-9] = %d", key, &v) != 2) continue;
         for (int i = 0; i < 11; i++)
             if (!strcmp(key, AVOID_KEYS[i]) && v >= AVOID_MIN[i] && v <= AVOID_MAX[i]) view.av[i] = v;
+    }
+    fclose(f);
+}
+
+/* ---------------- 코너 주행 설정 (rb_dir/lane.conf, run_track.sh 가 켤 때 읽음) ---------------- */
+const char *const LANE_KEYS[5] = { "CDELAY", "KS", "LOOKF", "SMAX", "CSPEED" };
+static const float LANE_DEF[5] = { 150, 0.4f, 0.40f, 0.5f, 85 };  /* run_track.sh 기본값 (CSPEED 85 는 속도 85 이하면 효과 없음 = v1) */
+static const float LANE_MIN[5] = { 0, 0, 0.10f, 0.2f, 0 };
+static const float LANE_MAX[5] = { 1000, 1.5f, 0.90f, 1.0f, 255 };
+
+static void lane_conf_load(void)
+{
+    char path[300], line[96];
+    snprintf(path, sizeof(path), "%s/lane.conf", rb_dir);
+    memcpy(view.ln, LANE_DEF, sizeof(view.ln));
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    while (fgets(line, sizeof(line), f)) {
+        char key[8]; float v;
+        if (line[0] == '#' || sscanf(line, " %7[A-Z] = %f", key, &v) != 2) continue;
+        for (int i = 0; i < 5; i++)
+            if (!strcmp(key, LANE_KEYS[i]) && v >= LANE_MIN[i] && v <= LANE_MAX[i]) view.ln[i] = v;
     }
     fclose(f);
 }
@@ -275,6 +299,36 @@ void monitor_avoid_save(const int in[11])
     fprintf(stderr, "[monitor] %s\n", view.msg);
 }
 
+void monitor_lane_save(const float in[5])
+{
+    float v[5];
+    for (int i = 0; i < 5; i++)
+        v[i] = in[i] < LANE_MIN[i] ? LANE_MIN[i] : in[i] > LANE_MAX[i] ? LANE_MAX[i] : in[i];
+    v[0] = (float)(int)(v[0] + 0.5f);                  /* CDELAY 는 ms 정수 */
+    v[4] = (float)(int)(v[4] + 0.5f);                  /* CSPEED 정수 */
+    char path[300], tmp[310];
+    snprintf(path, sizeof(path), "%s/lane.conf", rb_dir);
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    FILE *f = fopen(tmp, "w");
+    int ok = f != NULL;
+    if (ok) {
+        ok = fprintf(f, "# 코너 주행 설정 (대시보드에서 저장). run_track.sh 가 켤 때 읽음 = 자율주행 끄고 다시 켜야 적용\n"
+                        "# v1 값: CDELAY=150 KS=0.40 LOOKF=0.40 SMAX=0.50 CSPEED=85 (CSPEED = 코너 속도 상한, 속도 85 이하면 효과 없음)\n"
+                        "CDELAY=%d\nKS=%.2f\nLOOKF=%.2f\nSMAX=%.2f\nCSPEED=%d\n", (int)v[0], v[1], v[2], v[3], (int)v[4]) > 0;
+        if (fclose(f) != 0) ok = 0;
+    }
+    if (!ok || rename(tmp, path) != 0) {
+        set_msg("%s", "코너 설정 저장 실패");
+        return;
+    }
+    pthread_mutex_lock(&lock);
+    memcpy(view.ln, v, sizeof(view.ln));
+    snprintf(view.msg, sizeof(view.msg), "코너 설정 저장: CDELAY %d, KS %.2f, LOOKF %.2f, SMAX %.2f, 코너 속도 %d (다음 '자율주행 켜기'부터)",
+             (int)v[0], v[1], v[2], v[3], (int)v[4]);
+    pthread_mutex_unlock(&lock);
+    fprintf(stderr, "[monitor] %s\n", view.msg);
+}
+
 void monitor_get(monitor_view_t *out)
 {
     pthread_mutex_lock(&lock);
@@ -293,6 +347,7 @@ int monitor_init(const char *dir)
     snprintf(view.msg, sizeof(view.msg), "모니터 모드: %s", rb_dir);
     cam_conf_load();
     avoid_conf_load();
+    lane_conf_load();
     view.cam_tilt = view.saved_tilt;     /* 자율주행이 켜져 있으면 control_service 가 이 값으로 맞춰 둔 상태 */
     view.cam_pan = view.saved_pan;
     fprintf(stderr, "[monitor] 모니터 모드 - 하드웨어는 자율주행 프로세스가 사용. 스크립트 위치 %s\n", rb_dir);

@@ -124,6 +124,7 @@ typedef struct {
     int    saved_tilt, saved_pan;        /* camera.conf 에 저장된 고정값 (켜기 때 적용) */
     float  saved_offset;                 /* camera.conf 의 OFFSET (중앙 보정) */
     int    av[11];                       /* avoid.conf: DIST SPEED A1 T1 A2 T2 S A3 T3 A4 T4 */
+    float  ln[5];                        /* lane.conf: CDELAY KS LOOKF SMAX CSPEED (자율주행 켤 때 적용) */
 } monitor_view_t;
 
 int  monitor_init(const char *rb_dir);   /* NULL 이면 $HOME/rb */
@@ -133,6 +134,8 @@ void monitor_servo(int id, int angle);   /* 카메라 서보 (control_service �
 void monitor_cam_save(void);             /* 지금 각도를 camera.conf 에 저장 */
 void monitor_avoid_save(const int v[11]); /* 장애물 회피 단계 설정을 avoid.conf 에 저장 (decision 이 1초 안에 적용) */
 extern const char *const AVOID_KEYS[11];
+void monitor_lane_save(const float v[5]);  /* 코너 값을 lane.conf 에 저장 (다음 '자율주행 켜기'부터) */
+extern const char *const LANE_KEYS[5];
 
 /* ---------------------------------------------------------------------------
  * web.c

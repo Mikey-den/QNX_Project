@@ -168,6 +168,17 @@ static void on_ws_text(const char *msg, int len)
             monitor_avoid_save(v);
             return;
         }
+        if (strcmp(cmd, "lane_save") == 0) {      /* 코너 값 -> lane.conf (켤 때 적용) */
+            monitor_view_t cur;
+            monitor_get(&cur);
+            float v[5];
+            for (int i = 0; i < 5; i++) {
+                double d;
+                v[i] = json_num(msg, LANE_KEYS[i], &d) ? (float)d : cur.ln[i];
+            }
+            monitor_lane_save(v);
+            return;
+        }
         monitor_command(cmd, (int)sp, (int)ln, obs);
         return;
     }
@@ -246,13 +257,14 @@ int build_status_json(char *buf, int size)
                  "\"run_s\":%.1f,\"stoplines\":%d,\"target\":%d,\"on_line\":%s,\"speed\":%d,\"steer\":%.2f,"
                  "\"lane_valid\":%s,\"lane_age_ms\":%d,\"obs_stop\":%s,\"obs_cm\":%.0f,\"ctl_timeout\":%s,"
                  "\"msg\":\"%s\",\"cam\":{\"tilt\":%d,\"pan\":%d,\"saved_tilt\":%d,\"saved_pan\":%d,\"offset\":%.3f},"
-                 "\"avoid\":[%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d]}",
+                 "\"avoid\":[%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d],\"lane\":[%.0f,%.2f,%.2f,%.2f,%.0f]}",
                  v.stack ? "true" : "false", v.busy ? "true" : "false", v.dec_ok ? "true" : "false", st_esc,
                  v.run_s, v.stoplines, v.stopline_target, v.on_line ? "true" : "false", v.cmd_speed, v.cmd_steer,
                  v.lane_valid ? "true" : "false", v.lane_age_ms, v.obs_stop ? "true" : "false", v.obs_cm,
                  v.ctl_timeout ? "true" : "false", msg_esc,
                  v.cam_tilt, v.cam_pan, v.saved_tilt, v.saved_pan, v.saved_offset,
-                 v.av[0], v.av[1], v.av[2], v.av[3], v.av[4], v.av[5], v.av[6], v.av[7], v.av[8], v.av[9], v.av[10]);
+                 v.av[0], v.av[1], v.av[2], v.av[3], v.av[4], v.av[5], v.av[6], v.av[7], v.av[8], v.av[9], v.av[10],
+                 v.ln[0], v.ln[1], v.ln[2], v.ln[3], v.ln[4]);
     }
 
     char us[16], e5[16], cv[16], tc[16], i2c_err[96], cam_err[160];

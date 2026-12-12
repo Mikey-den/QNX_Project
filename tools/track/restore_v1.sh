@@ -16,6 +16,7 @@ for f in control_service_g decision_service_g sensor_service_g camera_service_g 
     cp "$V1/$f" "$f"
 done
 chmod +x *_g run_track.sh stop_track.sh
+[ -f lane.conf ] && mv lane.conf "$KEEP/"      # v1 뒤에 생긴 코너 설정 파일 (v1 은 run_track 기본값)
 cp ~/dashboard/raspbot_dash ~/dashboard/dashboard.html "$KEEP/dashboard/"
 cp "$V1/dashboard/dashboard.html" ~/dashboard/dashboard.html
 if ! cmp -s "$V1/dashboard/raspbot_dash" ~/dashboard/raspbot_dash; then

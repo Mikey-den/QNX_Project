@@ -110,6 +110,7 @@ kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width
 /* 장애물 회피 설정 카드 (모니터 모드) */
 .avset { display: grid; grid-template-columns: minmax(86px, auto) 64px 64px minmax(40px, 1fr); gap: 6px 8px; align-items: center; font-size: 13px; }
 .avset > span:first-child, .avset .lb { white-space: nowrap; }
+.avset .lb small { display: block; white-space: normal; }
 .avset .h { color: var(--dim); font-size: 12px; }
 .avset input[type=number] { width: 62px; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font: 13px var(--mono); }
 .avset input.dirty { border-color: var(--warn); }
@@ -200,6 +201,25 @@ kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width
   </div>
 
   <div class="col">
+    <section class="card" id="lnCard" hidden>
+      <h2>코너 주행 설정 <span class="r hint" id="lnSaved"></span></h2>
+      <div class="avset">
+        <span class="lb" title="코너가 보인 뒤 이만큼 직진하다 꺾기 시작">진입 지연 CDELAY<br><small class="st">작을수록 일찍 꺾음</small></span><input type="number" id="lnCDELAY" min="0" max="1000" step="10"><span class="st">ms</span><span></span>
+        <span class="lb" title="조향 0.5 면 속도 × (1 − KS×0.5)">코너 감속 KS<br><small class="st">클수록 느리게</small></span><input type="number" id="lnKS" min="0" max="1.5" step="0.05"><span class="st" id="lnKSv"></span><span></span>
+        <span class="lb" title="코너를 미리 보는 화면 높이">보는 거리 LOOKF<br><small class="st">작을수록 멀리 봄</small></span><input type="number" id="lnLOOKF" min="0.1" max="0.9" step="0.05"><span></span><span></span>
+        <span class="lb">최대 조향 SMAX<br><small class="st">클수록 급하게 꺾음</small></span><input type="number" id="lnSMAX" min="0.2" max="1" step="0.05"><span></span><span></span>
+        <span class="lb" title="코너가 보이면 속도 칸 대신 이 속도 기준으로 돎 (속도 칸 이상이면 효과 없음, 0 = 끔)">코너 속도 CSPEED<br><small class="st">직선은 속도 칸, 코너는 이 값</small></span><input type="number" id="lnCSPEED" min="0" max="255" step="5"><span class="st" id="lnCSv"></span><span></span>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn" id="lnSave">저장 (다음 켜기부터)</button>
+        <button class="btn" id="lnRevert">저장값으로 되돌리기</button>
+        <button class="btn" id="lnV1">v1 값 넣기 (150 / 0.4 / 0.40 / 0.5 / 85)</button>
+      </div>
+      <div class="hint" style="margin-top:8px"><b style="color:var(--warn)">저장 뒤 '자율주행 끄기' → '① 자율주행 켜기' 해야 적용</b> (차선 인식 프로그램은 켤 때만 값을 받음). 한 번에 하나씩 바꿔 보세요.
+        속도 120: 코너 속도 85 = 코너는 v1(85) 그대로 돌고 직선만 빠르게 (run95). 코너에서 밀리면 코너 속도 85 → 75, 코너 뒤 흔들리면 85 → 80.
+        다른 코너 값(KP KH 등)은 run_track.sh 기본값. 이 주행에 쓴 값은 logs/runNN/settings.txt.</div>
+    </section>
+
     <section class="card" id="avCard" hidden>
       <h2>장애물 회피 설정 <span class="r hint" id="avSaved"></span></h2>
       <div class="avset">
@@ -347,6 +367,7 @@ function updateAuto(s) {
     $("estop").textContent = mon ? "자율주행 정지 (Space)" : "비상정지 (Space)";
     $("camCard").hidden = !mon;
     $("avCard").hidden = !mon;
+    $("lnCard").hidden = !mon;
     if (mon && view.rot) { view.rot = false; applyView(); }   // 모니터 모드 영상은 camera_service 가 이미 바로 세움
   }
   if (!mon) return;
@@ -377,7 +398,56 @@ function updateAuto(s) {
   }
   document.querySelectorAll("#camCard button").forEach((b) => { b.disabled = !a.stack || a.busy; });
   if (a.avoid) avShow(a.avoid);
+  if (a.lane) lnShow(a.lane, a.stack);
 }
+
+/* ---------------- 코너 주행 설정 (lane.conf, 켤 때 적용) ---------------- */
+const LN_KEYS = ["CDELAY", "KS", "LOOKF", "SMAX", "CSPEED"];
+let lnSavedV = null;
+const lnFmt = (k, v) => k === "CDELAY" || k === "CSPEED" ? String(Math.round(v)) : Number(v).toFixed(2);
+function lnShow(arr, stack) {
+  const changed = !lnSavedV || arr.some((v, i) => v !== lnSavedV[i]);
+  lnSavedV = arr.slice();
+  LN_KEYS.forEach((k, i) => {
+    const el = $("ln" + k);
+    if (changed && !el.classList.contains("dirty") && document.activeElement !== el) el.value = lnFmt(k, arr[i]);
+  });
+  lnCalc();
+}
+function lnCalc() {
+  let dirty = false;
+  LN_KEYS.forEach((k, i) => {
+    const el = $("ln" + k);
+    const d = lnSavedV && Number(el.value) !== Number(lnFmt(k, lnSavedV[i]));
+    el.classList.toggle("dirty", d);
+    dirty = dirty || d;
+  });
+  const sp0 = +$("aSpeed").value || 0, ks = +$("lnKS").value || 0, cs = +$("lnCSPEED").value || 0;
+  const sp = cs > 0 && cs < sp0 ? cs : sp0;
+  $("lnCSv").textContent = cs > 0 && cs < sp0 ? `직선 ${sp0}` : "꺼짐";
+  $("lnKSv").textContent = `→ ${Math.round(sp * (1 - ks * 0.5))}`;
+  $("lnKSv").title = `속도 ${sp} 에서 조향 0.5 일 때 속도`;
+  $("lnSaved").textContent = dirty ? "저장 안 됨" : lnSavedV ? "저장됨 (켤 때 적용)" : "";
+  $("lnSaved").style.color = dirty ? "var(--warn)" : "";
+}
+LN_KEYS.forEach((k) => $("ln" + k).addEventListener("input", lnCalc));
+$("aSpeed").addEventListener("input", lnCalc);
+$("lnSave").addEventListener("click", () => {
+  const o = { cmd: "lane_save" };
+  LN_KEYS.forEach((k) => { o[k] = +$("ln" + k).value; });
+  LN_KEYS.forEach((k) => $("ln" + k).classList.remove("dirty"));
+  lnSavedV = null;
+  send(o);
+});
+$("lnRevert").addEventListener("click", () => {
+  if (!lnSavedV) return;
+  LN_KEYS.forEach((k, i) => { $("ln" + k).value = lnFmt(k, lnSavedV[i]); });
+  lnCalc();
+});
+$("lnV1").addEventListener("click", () => {
+  [150, 0.4, 0.4, 0.5, 85].forEach((v, i) => { $("ln" + LN_KEYS[i]).value = lnFmt(LN_KEYS[i], v); });
+  lnCalc();
+});
 
 /* ---------------- 장애물 회피 설정 (avoid.conf) ---------------- */
 const AV_KEYS = ["DIST", "SPEED", "A1", "T1", "A2", "T2", "S", "A3", "T3", "A4", "T4"];

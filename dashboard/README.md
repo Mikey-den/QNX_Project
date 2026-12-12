@@ -71,6 +71,7 @@ chmod +x raspbot_dash
 
 모니터 모드(`-M`) 카드 (12-11):
 - **카메라 각도** — 저장하면 `~/rb/camera.conf` (다음 켜기부터 적용).
+- **코너 주행 설정** — 진입 지연 `CDELAY`, 코너 감속 `KS`, 보는 거리 `LOOKF`, 최대 조향 `SMAX`, 코너 속도 `CSPEED`(코너가 보이면 이 속도 기준, 기본 85, 속도 칸 이상이면 효과 없음). 저장하면 `~/rb/lane.conf`, **자율주행 끄고 다시 켜야 적용** (run_track.sh 가 켤 때 읽음). 'v1 값 넣기' = 150 / 0.4 / 0.40 / 0.5 / 85.
 - **장애물 회피 설정** — 시작 거리, 회피 속도, ① 왼쪽 꺾기 / ② 오른쪽(일직선) / ④ 오른쪽(복귀) / ⑤ 왼쪽(일직선) 의 각도·시간, ③ 직진 시간(0 = 없음). 저장하면 `~/rb/avoid.conf` 에 쓰고 decision_service 가 1초 안에 적용 (자율주행을 다시 켤 필요 없음). 조향 칸은 각도 ÷ (1.5 × 속도 × 시간초) 계산값 — '1.00 최대!' 면 그 각도까지 못 꺾음.
 - 모니터 모드 다시 띄우기: `slay -f raspbot_dash; cd ~/dashboard && nohup ./raspbot_dash -M -R /data/home/qnxuser/rb > /tmp/raspbot_dash.log 2>&1 < /dev/null &`
 

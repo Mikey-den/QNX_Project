@@ -65,6 +65,7 @@
 #define MIN_POINTS  3        /* 조향 계산에 필요한 경로 점 수 */
 #define MAX_POINTS  8        /* 앞쪽 구간 점이 모자랄 때 화면 아래쪽부터 이만큼 사용 */
 #define HOLD_MS     300
+#define HOLD_CORNER_MS 700   /* 코너 도는 중(|조향| > 0.3) HOLD 시간 (12-11 run94) */
 #define MOTION_MIN  1.0f     /* 경로 점의 프레임간 평균 이동(px, 지수평균)이 이보다 작으면 정지 중으로 봄 */
 #define I_HEAD_MAX  0.15f    /* 코너 예측(head)이 이보다 크면 (코너·코너 직후) 적분 안 쌓음 */
 /* 코너 늦게 진입·확 꺾기 (12-07 run15, run19):
@@ -92,6 +93,47 @@
 #define CORNER_WAIT_MS  1000
 #define CORNER_REARM_MS 500
 #define JUMP_MAX    0.30f    /* 한쪽 선 모드에서 직전 목표보다 이만큼(화면 폭 비율) 넘게 튀면 버림 */
+/* 속도에 맞춘 시간 값 (12-11 run76·run93, SPEED 120): 위 시간 값(조향 변화 STEER_SLEW, 코너 진입 지연 -c,
+ * 조향 풀기 STEER_RELEASE, 흰선 비상 조향 풀기 WHITE_RELIEF_RATE)은 SPEED 85 에서 맞춘 값(v1).
+ * 120 이면 같은 시간에 1.4배 더 가서 코너를 늦게 꺾음 -> 흰선이 화면 밖으로 빠져 HOLD 뒤 차선 없음 정지(run93),
+ * 또는 바깥으로 밀려 비상 조향 뒤 과회전(run76). 대시보드에서 CDELAY KS SMAX 를 바꿔도 조향 변화 한계(초당 1.4)에
+ * 막혀 차이가 거의 없었음 -> 속도가 CORNER_REF_SPEED 보다 크면 "같은 거리에서 같은 만큼" 되게 속도 비율로 키움
+ * (85 이하는 v1 과 똑같음) */
+#define CORNER_REF_SPEED 85.0f
+/* 코너 출구 감쇠 (12-12 run104): |직전 조향| > EXIT_STEER_MIN 이고 e 가 초당 EXIT_DE_MIN 넘게 0 쪽으로 줄면
+ * 조향 += EXIT_KD * (de/dt - EXIT_DE_MIN), 최대 EXIT_DAMP_MAX. 이때는 흰선 모드 천천히 풀기(STEER_RELEASE)도 안 씀 */
+#define EXIT_STEER_MIN 0.25f
+#define EXIT_DE_MIN    0.5f
+#define EXIT_KD        0.15f
+#define EXIT_DAMP_MAX  0.4f
+/* 코너 출구 오른쪽 치우침 (12-12 run105): 출구 감쇠 뒤 출구 e 는 +0.47 -> +0.24 로 줄었지만 탑뷰에선 거의 모든 코너 출구에서
+ * 안쪽(왼쪽) 뒷바퀴가 노란선을 밟음. 차 카메라로 보면 출구에서 차가 차로 가운데보다 왼쪽으로 폭의 5~10%, 아직 비스듬함
+ * (head -0.2, 무시폭 0.25 안이라 조향에 안 들어감) -> 차 폭이 차로의 절반쯤이라 안쪽 바퀴가 선에 걸림.
+ * 탑뷰 확대(영상 19.0~19.8초): 코너 후반부터 출구 뒤 0.8초까지 왼쪽 바퀴가 노란선 위 = 코너 안쪽을 파고든 채 나옴.
+ * 코너가 전부 왼쪽이므로, 흰선만 보고 도는 동안과 그 뒤 EXIT_BIAS_MS 동안 목표를 오른쪽으로 EXIT_BIAS (화면 반폭 비율,
+ * 0.08 = 약 26px = LOOKE 높이 차로 폭의 6%, 조향으로는 KP 1.0 x 0.08) 옮김. 프레임당 0.02 씩 넣고 0.01 씩 뺌.
+ * 단 꺾어 들어가는 중(흰선 모드에서 e 가 바깥쪽으로 커지는 중)엔 프레임당 0.04 씩 빨리 뺌: 직선이 짧아 앞 코너의 치우침이
+ * 다음 코너 진입까지 남으면 진입 조향이 0.06~0.1 줄어 run96 처럼 늦게 꺾임 (재생 비교에서 확인) */
+#define EXIT_BIAS      0.08f
+/* 코너 출구 빨리 풀기 (12-12 run106): 랩마다 같은 코너(4번째) 출구에서 e +0.25~+0.68 (탑뷰 노란선 위).
+ * 흰선을 0.3초 놓쳤다 다시 잡으면 e -0.76 -> 0 으로 0.35초 만에 줄어 계산한 조향(P+head+감쇠)은 0 근처인데,
+ * 실제 조향은 변화 한계(초당 1.98 = 프레임당 0.07)에 막혀 0.2~0.35 늦게 풀림 -> e 0 일 때 -0.40, +0.43 까지 넘어감.
+ * 출구 감쇠가 목표만 바꾸고 이 한계는 그대로라 효과가 반쯤이었음.
+ * 꺾던 쪽에서 0 쪽으로 풀 때(|직전 조향| > EXIT_STEER_MIN, 출구 감쇠 중이거나 e 가 조향 반대쪽 = 차가 이미 경로 안쪽)는
+ * 변화 한계를 EXIT_SLEW_X 배로, 0 까지만 (0 을 넘어 반대로 꺾는 건 원래 속도) */
+#define EXIT_SLEW_X    2.0f
+#define EXIT_BIAS_MS   1000
+#define EXIT_BIAS_IN   0.02f
+#define EXIT_BIAS_OUT  0.01f
+#define EXIT_BIAS_DROP 0.04f
+static float vscale = 1.0f;          /* max(1, SPEED / CORNER_REF_SPEED), 시작할 때 계산 (코너 속도 상한이 걸려도 그대로, 12-12) */
+/* 코너 속도 상한 -C (12-11 run95, SPEED 120): 시간 값만 키워선 모자람 -> 늦게 들어가 바깥으로 밀리고(e -1.8)
+ * 코너를 나오며 노란선 쪽으로 크게 흔들림(e +0.8, 두 번째 코너 뒤 +1.4 로 넘어가 정지). 85 에서 맞춘 코너는 잘 돌았으므로
+ * 코너가 보이면(|head| > 무시폭, 흰선만/HOLD, |조향| > 0.25, |e| > 0.3) 기준 속도를 -C(기본 85)로 낮추고,
+ * 이 조건이 CSLOW_CALM_MS 동안 없으면 다시 SPEED. 코너는 v1 과 같은 속도·시간 값으로 돎. 0 = 끔 */
+#define CSLOW_CALM_MS 400
+#define CSLOW_HEAD    0.15f   /* 이보다 휘면 감속 시작 (조향 쪽 무시폭 0.25 보다 작게, 12-12 run96) */
+static int   opt_cspeed = 0;
 
 enum { M_NONE, M_PAIR, M_EST, M_YELLOW, M_WHITE, M_HOLD };
 static const char *mode_name[] = { "NONE", "PAIR", "EST", "YELLOW", "WHITE", "HOLD" };
@@ -315,7 +357,7 @@ static int fit_path(const lane_result_t *r, const float c[LANE_BANDS], int h, fl
 int main(int argc, char *argv[])
 {
     int opt, opt_auto = 0;
-    while ((opt = getopt(argc, argv, "s:p:k:d:g:o:S:F:l:vT:i:e:a:r:R:z:c:x:")) != -1) {
+    while ((opt = getopt(argc, argv, "s:p:k:d:g:o:S:F:l:vT:i:e:a:r:R:z:c:x:C:")) != -1) {
         switch (opt) {
         case 'T':
             if (!strcmp(optarg, "inner")) lane = LANE_INNER;
@@ -340,6 +382,7 @@ int main(int argc, char *argv[])
         case 'z': opt_head_dz = (float)atof(optarg); break;
         case 'c': opt_corner_ms = atoi(optarg); break;
         case 'x': opt_smax = (float)atof(optarg); break;
+        case 'C': opt_cspeed = atoi(optarg); break;
         default:
             fprintf(stderr, "사용법: %s [-s 속도] [-p Kp] [-k Kh] [-d Kd] [-g Ks] [-o 중앙보정] "
                             "[-S 한쪽선ms] [-F 바닥밝기] [-T outer|inner|auto] [-l 기록.csv] [-v]\n"
@@ -387,6 +430,14 @@ int main(int argc, char *argv[])
         for (int b = 0; b < LANE_BANDS; b++) fprintf(log, ",c%d", b);
         fprintf(log, ",integ,motion\n");
     }
+    if (opt_cspeed <= 0 || opt_cspeed >= opt_speed) opt_cspeed = 0;
+    vscale = opt_speed > CORNER_REF_SPEED ? opt_speed / CORNER_REF_SPEED : 1.0f;
+    if (vscale > 1.0f)
+        fprintf(stderr, "[lane] 속도 %d > %.0f: 시간 값 %.2f배 (조향 변화 초당 %.2f, 코너 진입 지연 %dms -> %dms)\n",
+                opt_speed, CORNER_REF_SPEED, vscale, STEER_SLEW * vscale, opt_corner_ms, (int)(opt_corner_ms / vscale + 0.5f));
+    if (opt_cspeed)
+        fprintf(stderr, "[lane] 코너 속도 상한 %d (코너가 보이면 기준 속도 %d -> %d, %dms 조용하면 복귀)\n",
+                opt_cspeed, opt_speed, opt_cspeed, CSLOW_CALM_MS);
     fprintf(stderr, "[lane] 시작: %dx%d, 차로 %s%s, speed=%d Kp=%.2f Kh=%.2f Ki=%.2f Kd=%.2f Ks=%.2f, e높이 %.2f 먼쪽 %.2f, "
                     "코너무시폭 %.2f, 코너지연 %dms, 최대조향 %.2f, 중앙보정 %+.3f, 한쪽선 %dms, 바닥밝기<=%d%s%s\n",
             W, H, lane_name[lane], opt_auto ? " (자동 전환)" : "", opt_speed, opt_kp, opt_kh, opt_ki, opt_kd, opt_ks,
@@ -398,8 +449,11 @@ int main(int argc, char *argv[])
     uint32_t seq = 0, last_frame = UINT32_MAX;
     uint64_t t0 = 0, last_good_ns = 0, last_pair_ns = 0, prev_stamp = 0;
     uint64_t calm_ns = 0, corner_ns = 0, entry_ns = 0; /* 코너 진입 지연 상태 */
+    int cslow = 0; uint64_t cslow_calm_ns = 0;          /* 코너 속도 상한 상태 */
     int corner_armed = 0, in_entry = 0;
     float prev_e = 0, last_steer = 0, prev_mid_x = W * 0.5f, integ = 0, smax_cur = opt_smax;
+    float de_f = 0;                                     /* 출구 감쇠용 de/dt (지수평균) */
+    float exit_bias = 0; uint64_t last_white_ns = 0;    /* 코너 출구 오른쪽 치우침 */
     int have_steer = 0;
     int last_err = 0, last_mode = -1, have_prev_e = 0;
     /* 직전 경로 직선 (한쪽 선 고를 때 기준) 과 정지 판단 (정지 중엔 적분을 쌓지 않음: 12-07 run13 에서
@@ -513,6 +567,15 @@ int main(int argc, char *argv[])
             } else {
                 e    = (x_e - W * 0.5f) / (W * 0.5f) - opt_offset;
                 head = (x_far - x_near) / (W * 0.5f);
+                if (mode == M_WHITE) last_white_ns = m.stamp_ns;
+                {
+                    int turn_in = mode == M_WHITE && de_f < 0;   /* de_f = 직전 프레임까지의 de/dt (아래에서 갱신) */
+                    float want = (!turn_in && last_white_ns &&
+                                  (m.stamp_ns - last_white_ns) / 1000000ULL < EXIT_BIAS_MS) ? EXIT_BIAS : 0;
+                    if (want > exit_bias)      exit_bias = fminf(want, exit_bias + EXIT_BIAS_IN);
+                    else if (want < exit_bias) exit_bias = fmaxf(want, exit_bias - (turn_in ? EXIT_BIAS_DROP : EXIT_BIAS_OUT));
+                    e += exit_bias;                     /* e 가 커지면 오른쪽으로 꺾음 = 목표가 오른쪽 */
+                }
                 if (mode == M_WHITE && y_low < H * FAR_ONLY_Y)
                     head = head > FAR_HEAD_MAX ? FAR_HEAD_MAX : head < -FAR_HEAD_MAX ? -FAR_HEAD_MAX : head;
                 float dt = prev_stamp ? (m.stamp_ns - prev_stamp) / 1e9f : 0;
@@ -538,7 +601,7 @@ int main(int argc, char *argv[])
                     }
                     if (in_entry) {
                         if (!corner_ns && fabsf(head) >= CORNER_TRIG) corner_ns = m.stamp_ns;
-                        if (corner_ns ? (m.stamp_ns - corner_ns) / 1000000ULL >= (uint64_t)opt_corner_ms
+                        if (corner_ns ? (m.stamp_ns - corner_ns) / 1000000ULL >= (uint64_t)(opt_corner_ms / vscale + 0.5f)
                                       : (m.stamp_ns - entry_ns) / 1000000ULL >= CORNER_WAIT_MS)
                             in_entry = 0;
                         else
@@ -546,6 +609,17 @@ int main(int argc, char *argv[])
                     }
                 }
                 steer = opt_kp * e + opt_kh * head_eff + opt_ki * integ + opt_kd * de;
+                /* 코너 출구 감쇠 (12-12 run104): 한 바퀴에 한 코너, 출구에서 노란선을 밟음(e +0.3~+0.47). 그 코너는 흰선을
+                 * 0.3초 놓친 채 -0.75 로 꺾다가 다시 잡으면 이미 충분히 돌아 e 가 -0.77 -> 0 으로 0.3초 만에 줄어드는데,
+                 * 조향은 e 만 보고(Kd 0.05) + 흰선 모드 천천히 풀기 때문에 e 가 0 일 때도 -0.35 -> 노란선으로 넘어감.
+                 * 꺾는 중(|직전 조향| > EXIT_STEER_MIN)에 e 가 빠르게 0 쪽으로 줄면 그 속도만큼 미리 풂. 직선엔 안 걸림 */
+                de_f = have_prev_e ? 0.5f * de_f + 0.5f * de : 0;
+                float damp = 0;
+                if (fabsf(last_steer) > EXIT_STEER_MIN && e * de_f < 0 && fabsf(de_f) > EXIT_DE_MIN) {
+                    damp = EXIT_KD * (de_f - copysignf(EXIT_DE_MIN, de_f));
+                    damp = damp > EXIT_DAMP_MAX ? EXIT_DAMP_MAX : damp < -EXIT_DAMP_MAX ? -EXIT_DAMP_MAX : damp;
+                    steer += damp;
+                }
                 /* 최대 조향 -x (기본 0.65): 좌/우 바퀴 = 속도*(1±조향) 이라 1.0 이면 안쪽 바퀴가 0 -> 제자리 회전.
                  * 0.55 면 안쪽 바퀴가 바깥의 약 1/3 로 계속 굴러 앞으로 가면서 크게 돎 (run32: 0.75 는 0.9초 만에 급하게 돌아
                  * 안쪽 노란 곡선을 넘음) */
@@ -559,7 +633,7 @@ int main(int argc, char *argv[])
                 float relief_max = mode == M_WHITE ? WHITE_RELIEF_MAX : 1.0f;
                 if (ex > 0 && relief_max > opt_smax) smax += (relief_max - opt_smax) * (ex > 1 ? 1 : ex);
                 if (mode == M_WHITE && have_steer && smax > smax_cur) {
-                    float up = smax_cur + WHITE_RELIEF_RATE * (dt > 0 ? dt : 0.033f);
+                    float up = smax_cur + WHITE_RELIEF_RATE * vscale * (dt > 0 ? dt : 0.033f);
                     if (smax > up) smax = up;
                 }
                 if (smax < opt_smax) smax = opt_smax;
@@ -567,14 +641,21 @@ int main(int argc, char *argv[])
                 steer = steer > smax ? smax : steer < -smax ? -smax : steer;
                 /* 흰선만 보며 코너 도는 중: 선이 대각선으로 펴져 보여 head 가 갑자기 줄어도 조향은 천천히 풂 */
                 if (mode == M_WHITE && last_mode == M_WHITE && steer * last_steer > 0 &&
-                    fabsf(steer) < fabsf(last_steer) - STEER_RELEASE)
-                    steer = last_steer > 0 ? last_steer - STEER_RELEASE : last_steer + STEER_RELEASE;
+                    damp == 0 && e * last_steer >= 0 &&   /* 출구에서 차가 이미 경로 안쪽이면 천천히 풀지 않음 (run106) */
+                    fabsf(steer) < fabsf(last_steer) - STEER_RELEASE * vscale)
+                    steer = last_steer > 0 ? last_steer - STEER_RELEASE * vscale : last_steer + STEER_RELEASE * vscale;
                 /* 조향 변화 속도 제한 (12-07 run32): 코너에서 0.35초 만에 -0.75 까지 꺾고, 코너 출구에서 노란선 한 프레임
                  * 오검출로 -0.54 -> +0.38 로 튀어 차가 흔들림 -> 초당 STEER_SLEW 이상 못 바꾸게 해서 부드럽게 돎 */
                 if (have_steer) {
-                    float ds = STEER_SLEW * (dt > 0 ? dt : 0.033f);
-                    if (steer > last_steer + ds) steer = last_steer + ds;
-                    if (steer < last_steer - ds) steer = last_steer - ds;
+                    float ds = STEER_SLEW * vscale * (dt > 0 ? dt : 0.033f);
+                    float up = ds, dn = ds;             /* 올리는 쪽(오른쪽) / 내리는 쪽(왼쪽) 한계 */
+                    if (fabsf(last_steer) > EXIT_STEER_MIN && (damp != 0 || e * last_steer < 0)) {
+                        float fast = ds * EXIT_SLEW_X;  /* 0 쪽으로 풀 때만, 0 까지 */
+                        if (last_steer < 0) up = fminf(fast, fmaxf(ds, -last_steer));
+                        else                dn = fminf(fast, fmaxf(ds, last_steer));
+                    }
+                    if (steer > last_steer + up) steer = last_steer + up;
+                    if (steer < last_steer - dn) steer = last_steer - dn;
                 }
                 have_steer = 1;
                 prev_e = e; have_prev_e = 1;
@@ -587,8 +668,10 @@ int main(int argc, char *argv[])
         } else {
             mode = M_NONE;
         }
+        /* 코너 도는 중(|조향| > 0.3)엔 HOLD 를 HOLD_CORNER_MS 까지 (12-11 run94·88·89, SPEED 120): 코너 중간에 흰선이
+         * 화면 밑으로 빠져 0.3초 HOLD 뒤 차선 없음 정지. 다시 잡힌 코너는 0.27~0.46초 뒤 흰선이 돌아옴 -> 계속 꺾고 있으면 다시 잡음 */
         if (mode == M_NONE && on_floor && last_good_ns &&
-            (m.stamp_ns - last_good_ns) / 1000000ULL <= HOLD_MS) {
+            (m.stamp_ns - last_good_ns) / 1000000ULL <= (fabsf(last_steer) > 0.3f ? HOLD_CORNER_MS : HOLD_MS)) {
             mode = M_HOLD;
             steer = last_steer;
             conf = 0.1f;
@@ -602,7 +685,26 @@ int main(int argc, char *argv[])
 
         /* 코너에서 너무 느려지면 안쪽 바퀴가 서서 제자리 회전처럼 됨 (12-07 run28: 코너 속도 24~28, 안쪽 바퀴 0~2)
          * -> 한쪽 선 모드 0.8배 감속은 없앰. 감속은 -g(KS) 하나로만 */
-        float sp = opt_speed * (1.0f - opt_ks * fabsf(steer));
+        float base = (float)opt_speed;
+        if (opt_cspeed) {
+            /* 12-12 run96: |head| > 무시폭(0.25) 만으론 늦음. 짧은 직선 뒤 코너는 head 가 0.15~0.2 로 0.3~0.4초 있다가
+             * 갑자기 커져 꺾기 0.06~0.17초 전에야 감속 -> 120 그대로 들어가 꼭짓점에서 바깥(e -1.4~-1.7), 출구에서 노란선.
+             * 감속은 |head| > CSLOW_HEAD 또는 노란선이 사라진 EST 부터 (기록상 모든 코너에서 꺾기 0.43~0.5초 전) */
+            int cornering = mode == M_WHITE || (mode == M_HOLD && fabsf(steer) > 0.3f) ||
+                            fabsf(head) > CSLOW_HEAD || (mode == M_EST && r.yellow_points <= 2) ||
+                            fabsf(steer) > 0.25f || fabsf(e) > 0.3f;
+            if (cornering) {
+                if (!cslow && opt_verbose) fprintf(stderr, "[lane] %7.2fs 코너 감속 %d\n", (m.stamp_ns - t0) / 1e9, opt_cspeed);
+                cslow = 1; cslow_calm_ns = 0;
+            } else if (cslow && mode != M_NONE) {
+                if (!cslow_calm_ns) cslow_calm_ns = m.stamp_ns;
+                if ((m.stamp_ns - cslow_calm_ns) / 1000000ULL >= CSLOW_CALM_MS) cslow = 0;
+            }
+            if (cslow) base = (float)opt_cspeed;
+        }
+        /* 시간 값 배율은 SPEED 기준 그대로 (12-12 run96): 코너 상한이 걸리면 1 로 돌렸더니 조향 변화가 다시 초당 1.4 ->
+         * 감속 중이라 실제로는 85 보다 빠른데 덜 꺾어 바깥으로 밀림. 코너에서도 120 이면 초당 1.98 */
+        float sp = base * (1.0f - opt_ks * fabsf(steer));
         /* HOLD 감속: 코너 도는 중(|조향| > 0.3)엔 0.9배만 (12-11 run52: 코너 중간 0.3초 HOLD 에 52 -> 31 -> 51 로 덜컥거림) */
         if (mode == M_HOLD) sp *= fabsf(steer) > 0.3f ? 0.9f : 0.6f;
         if (sp < 0) sp = 0;

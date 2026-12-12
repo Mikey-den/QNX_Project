@@ -13,6 +13,8 @@
 #   LOOKF   코너 예측(head) 먼 쪽 높이   (기본 0.40, 작을수록 멀리 봄)
 #   HDZ     코너 무시폭                  (기본 0.25, 클수록 코너를 늦게 꺾기 시작. 0.05 단위로 조절)
 #   CDELAY  코너 진입 지연 ms            (기본 150, 코너가 보인 뒤 이만큼 직진하다 꺾음. 50 단위로 조절)
+#   CSPEED  코너 속도 상한               (기본 85, 코너가 보이면 SPEED 대신 이 속도 기준. SPEED 이상이면 끔, 12-11 run95)
+#   ** CDELAY KS LOOKF SMAX CSPEED 는 ~/rb/lane.conf (대시보드 '코너 주행 설정' 카드에서 저장) 값이 기본값보다 우선. 켤 때 적용 **
 #   SMAX    최대 조향 0~1                (기본 0.5, 12-11 run51: 0.55 는 코너를 좁게 돌아 꼭짓점에서 노란선을 밟음. 1 이면 안쪽 바퀴가 멈춰 제자리 회전. 클수록 급하게 꺾음. 차선에서 많이 벗어나면 1.0 까지 자동으로 풂)
 #   OFFSET  카메라 중앙 보정 -1~1        (기본 camera.conf 값 또는 0. +면 경로를 왼쪽으로 = 차가 왼쪽으로)
 #   TILT PAN  카메라 서보 각도             (기본 camera.conf 값 또는 130 82. 대시보드에서 맞추고 '저장')
@@ -47,8 +49,17 @@ if [ -f camera.conf ]; then
 fi
 TILT=${TILT:-$CAM_TILT}; PAN=${PAN:-$CAM_PAN}; OFFSET=${OFFSET:-$CAM_OFFSET}
 
+# 코너 값 (대시보드 '코너 주행 설정' 이 만드는 파일: CDELAY= KS= LOOKF= SMAX=, 12-11). 명령줄에 준 값이 우선
+if [ -f lane.conf ]; then
+    for K in CDELAY KS LOOKF SMAX CSPEED; do
+        V=$(sed -n "s/^$K=//p" lane.conf | head -1)
+        case "$V" in ''|*[!0-9.]*) continue ;; esac       # 숫자만
+        eval "[ -z \"\$$K\" ] && $K=$V"
+    done
+fi
+
 SPEED=${SPEED:-65}; KP=${KP:-1.0}; KH=${KH:-0.8}; KD=${KD:-0.05}; KS=${KS:-0.4}
-KI=${KI:-0.3}; LOOKE=${LOOKE:-0.65}; LOOKF=${LOOKF:-0.40}; HDZ=${HDZ:-0.25}; CDELAY=${CDELAY:-150}; SMAX=${SMAX:-0.5}; REC=${REC:-10}
+KI=${KI:-0.3}; LOOKE=${LOOKE:-0.65}; LOOKF=${LOOKF:-0.40}; HDZ=${HDZ:-0.25}; CDELAY=${CDELAY:-150}; SMAX=${SMAX:-0.5}; CSPEED=${CSPEED:-85}; REC=${REC:-10}
 LINES=${LINES:-0}; MINRUN=${MINRUN:-20}; OBS=${OBS:-1}
 AVOID=${AVOID:-30}; AVSPEED=${AVSPEED:-70}; AVANGLE=${AVANGLE:-55}; AVTURN=${AVTURN:-1000}; AVSTRAIGHT=${AVSTRAIGHT:-0}
 # 회피를 켜면 정지 거리는 회피 시작(AVOID)보다 훨씬 짧게: 25 면 피하려고 다가가는 중에 멈춰 버림
@@ -73,7 +84,7 @@ N=$(ls -d logs/run* 2>/dev/null | wc -l)
 RUN=run$(printf %02d $((N + 1)))
 LOG=logs/$RUN
 mkdir -p "$LOG"
-SET="SPEED=$SPEED KP=$KP KH=$KH KI=$KI KD=$KD KS=$KS LOOKE=$LOOKE LOOKF=$LOOKF HDZ=$HDZ CDELAY=$CDELAY SMAX=$SMAX OFFSET=$OFFSET TILT=$TILT PAN=$PAN LINES=$LINES MINRUN=$MINRUN OBS=$OBS STOPCM=$STOPCM RELCM=$RELCM MINPWM=$MINPWM TRIM=$TRIM FLOOR=$FLOOR LANE=$LANE REC=$REC AVOID=$AVOID AVSPEED=$AVSPEED AVANGLE=$AVANGLE AVTURN=$AVTURN AVSTRAIGHT=$AVSTRAIGHT"
+SET="SPEED=$SPEED KP=$KP KH=$KH KI=$KI KD=$KD KS=$KS LOOKE=$LOOKE LOOKF=$LOOKF HDZ=$HDZ CDELAY=$CDELAY SMAX=$SMAX CSPEED=$CSPEED OFFSET=$OFFSET TILT=$TILT PAN=$PAN LINES=$LINES MINRUN=$MINRUN OBS=$OBS STOPCM=$STOPCM RELCM=$RELCM MINPWM=$MINPWM TRIM=$TRIM FLOOR=$FLOOR LANE=$LANE REC=$REC AVOID=$AVOID AVSPEED=$AVSPEED AVANGLE=$AVANGLE AVTURN=$AVTURN AVSTRAIGHT=$AVSTRAIGHT"
 echo "== 설정: $SET"
 echo "== 기록 폴더: ~/rb/$LOG"
 echo "$SET" > "$LOG/settings.txt"
@@ -101,7 +112,7 @@ if [ "$OBS" != "0" ]; then
 fi
 REC_OPT=""
 [ "$REC" != "0" ] && REC_OPT="-r $LOG/frames -R $REC"
-./lane_mission_g -s "$SPEED" -p "$KP" -k "$KH" -i "$KI" -d "$KD" -g "$KS" -e "$LOOKE" -a "$LOOKF" -z "$HDZ" -c "$CDELAY" -x "$SMAX" -o "$OFFSET"     -F "$FLOOR" -T "$LANE" -l "$LOG/lane.csv" $REC_OPT > "$LOG/lane.log" 2>&1 &
+./lane_mission_g -s "$SPEED" -p "$KP" -k "$KH" -i "$KI" -d "$KD" -g "$KS" -e "$LOOKE" -a "$LOOKF" -z "$HDZ" -c "$CDELAY" -x "$SMAX" -C "$CSPEED" -o "$OFFSET"     -F "$FLOOR" -T "$LANE" -l "$LOG/lane.csv" $REC_OPT > "$LOG/lane.log" 2>&1 &
 sleep 2
 
 echo "== 상태 (IDLE 이면 정상. 차는 아직 안 움직임)"
