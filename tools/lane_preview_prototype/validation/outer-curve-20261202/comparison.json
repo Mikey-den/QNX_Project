@@ -1,0 +1,105 @@
+{
+  "physical_angles": {
+    "tilt": 130,
+    "pan": 82
+  },
+  "source": "/data/home/qnxuser/camera_validation_20261127/outer_angle_pan130_tilt82_20261202_115349.nv12seq",
+  "source_frame_size": [
+    768,
+    432
+  ],
+  "processing_size": [
+    640,
+    360
+  ],
+  "settings_before": {
+    "roi": [
+      0,
+      0.24,
+      1,
+      0.24,
+      1,
+      1,
+      0,
+      1
+    ],
+    "white_max_s": 50,
+    "initial_confirmation_frames": 1
+  },
+  "settings_after": {
+    "roi": [
+      0,
+      0,
+      1,
+      0,
+      1,
+      1,
+      0,
+      1
+    ],
+    "white_max_s": 100,
+    "initial_confirmation_frames": 3,
+    "history_max_ms": 500
+  },
+  "before_track_0_33": {
+    "frames": 492,
+    "valid": 75,
+    "valid_percent": 15.24390243902439
+  },
+  "after_track_0_33": {
+    "frames": 492,
+    "valid": 264,
+    "valid_percent": 53.65853658536585
+  },
+  "before_nontrack_40_end": {
+    "frames": 776,
+    "valid": 0,
+    "valid_percent": 0.0
+  },
+  "after_nontrack_40_end": {
+    "frames": 776,
+    "valid": 0,
+    "valid_percent": 0.0
+  },
+  "all_frames_gained": 189,
+  "all_frames_lost": 0,
+  "replay_summary": {
+    "frames": 1369,
+    "valid_frames": 264,
+    "invalid_frames": 1105,
+    "longest_invalid_run": 964,
+    "valid_to_invalid": 4,
+    "recorded_seconds": 92.333,
+    "avg_process_ms": 19.158,
+    "estimated_frames": 27,
+    "max_history_age_ms": 466.5
+  },
+  "checks": {
+    "qnx_build": true,
+    "portable_tests": 4,
+    "qnx_tests": 5,
+    "command_integration_uses_hardware_stubs": true,
+    "javascript_syntax": true,
+    "frame_index_timestamp_alignment": true,
+    "independent_review": "no critical/important findings"
+  },
+  "limitations": [
+    "Detector valid-output rate is not labeled accuracy.",
+    "Track/nontrack intervals manually selected from approximately 2.5-second thumbnails, not exhaustive ground truth.",
+    "Single-boundary stretches and crosswalks still cause losses; not autonomous-driving acceptance.",
+    "Live dashboard still runs its earlier binary; new code evaluated offline only."
+  ],
+  "rejected_white135": {
+    "track": {
+      "frames": 492,
+      "valid": 321,
+      "valid_percent": 65.2439024390244
+    },
+    "nontrack": {
+      "frames": 776,
+      "valid": 34,
+      "valid_percent": 4.381443298969073
+    },
+    "reason": "Higher track output came with persistent off-track false positives."
+  }
+}

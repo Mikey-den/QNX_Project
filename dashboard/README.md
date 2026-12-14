@@ -35,10 +35,13 @@ make CC="qcc -Vgcc_ntoaarch64le"
   ```powershell
   scp -r -o MACs=hmac-sha2-512 C:\Users\limki\qnx800\target\qnx\usr\include\camera qnxuser@192.168.137.2:dashboard/include/
   ```
-  그다음 파이에서 `cd ~/dashboard && make` 를 실행합니다.
-- 헤더 없이 빌드하려면 `make CAMERA=0` 을 씁니다. 카메라 기능만 꺼지고 나머지는 동작합니다.
+  그다음 파이에서 `cd ~/dashboard && make -f Makefile.pi` 를 실행합니다.
+- 헤더 없이 빌드하려면 `make -f Makefile.pi CAMERA=0` 을 씁니다. 카메라 기능만 꺼지고 나머지는 동작합니다.
 
-직접 명령으로 빌드: `gcc -O2 -Wall -std=gnu11 -I./include -o raspbot_dash main.c motor.c sensors.c camera.c web.c -lsocket -lcamapi`
+직접 명령으로 빌드: `gcc -O2 -Wall -std=gnu11 -I./include -o raspbot_dash main.c motor.c sensors.c camera.c web.c monitor.c -lsocket -lcamapi`
+
+> 12-12: 이 폴더도 다른 프로세스처럼 **Momentics C 프로젝트**가 됨. PC 에서는 `make` (또는 Momentics Build) → `aarch64/o-le-g/raspbot_dash_g` 를 파이 `~/dashboard/raspbot_dash` 로 올림.
+> 파이에서 직접 빌드할 때는 위의 `make` 대신 `make -f Makefile.pi` (`CAMERA=0` 도 같음).
 
 ## 파이로 복사
 
@@ -49,7 +52,7 @@ ssh -m hmac-sha2-512 qnxuser@192.168.137.2 "mkdir -p dashboard"
 ```powershell
 scp -o MACs=hmac-sha2-512 raspbot_dash dashboard.html qnxuser@192.168.137.2:dashboard/
 ```
-파이에서 빌드하는 경우에는 바이너리 대신 `*.c *.h Makefile dashboard.html`을 복사합니다.
+파이에서 빌드하는 경우에는 바이너리 대신 `*.c *.h Makefile.pi dashboard.html`을 복사합니다.
 
 ## 실행
 
@@ -63,10 +66,17 @@ chmod +x raspbot_dash
 ./raspbot_dash -n         # dry-run: I2C를 쓰지 않음 (화면/명령 경로만 확인)
 ./raspbot_dash -c         # 카메라 끔
 ./raspbot_dash -u 1       # 카메라 유닛 선택 (1 = 컬러바 시뮬레이터, 기본 3 = CAM/DISP0)
+./raspbot_dash -M         # 모니터 모드: 하드웨어를 직접 안 쓰고 자율주행 프로세스 상태 보기 + 켜기/출발/정지/끄기 버튼
 ./raspbot_dash -p 8081 -w /path/dashboard.html
 ```
 실행한 뒤 노트북 브라우저에서 **http://192.168.137.2:8080/** 을 엽니다. `Ctrl+C`로 끄면 정지 명령을 보낸 다음 종료합니다.
 백그라운드로 돌리려면 `./raspbot_dash > run.log 2>&1 &` 로 실행하고, 끌 때는 `slay -f raspbot_dash` 를 씁니다.
+
+모니터 모드(`-M`) 카드 (12-11):
+- **카메라 각도** — 저장하면 `~/rb/camera.conf` (다음 켜기부터 적용).
+- **코너 주행 설정** — 진입 지연 `CDELAY`, 코너 감속 `KS`, 보는 거리 `LOOKF`, 최대 조향 `SMAX`, 코너 속도 `CSPEED`(코너가 보이면 이 속도 기준, 기본 85, 속도 칸 이상이면 효과 없음). 저장하면 `~/rb/lane.conf`, **자율주행 끄고 다시 켜야 적용** (run_track.sh 가 켤 때 읽음). 'v1 값 넣기' = 150 / 0.4 / 0.40 / 0.5 / 85.
+- **장애물 회피 설정** — 시작 거리, 회피 속도, ① 왼쪽 꺾기 / ② 오른쪽(일직선) / ④ 오른쪽(복귀) / ⑤ 왼쪽(일직선) 의 각도·시간, ③ 직진 시간(0 = 없음). 저장하면 `~/rb/avoid.conf` 에 쓰고 decision_service 가 1초 안에 적용 (자율주행을 다시 켤 필요 없음). 조향 칸은 각도 ÷ (1.5 × 속도 × 시간초) 계산값 — '1.00 최대!' 면 그 각도까지 못 꺾음.
+- 모니터 모드 다시 띄우기: `slay -f raspbot_dash; cd ~/dashboard && nohup ./raspbot_dash -M -R /data/home/qnxuser/rb > /tmp/raspbot_dash.log 2>&1 < /dev/null &`
 
 curl로 확인: `curl http://192.168.137.2:8080/status` (상태 JSON)
 

@@ -34,6 +34,7 @@ static volatile double last_move_ms;
 static volatile int    wd_tripped;     /* 마지막 정지가 watchdog 때문이었음 */
 static volatile unsigned wd_trips;
 static int dry_run;
+static int monitor_mode;     /* -M: 자율주행 프로세스 모니터 + 켜기/출발/정지/끄기 */
 
 /* ============================== 공용 유틸 ================================ */
 double now_ms(void)
@@ -137,9 +138,50 @@ static int json_bool(const char *m, const char *key, int *v)
 static void on_ws_text(const char *msg, int len)
 {
     (void)len;
-    char cmd[16];
+    char cmd[24];
     if (!json_str(msg, "cmd", cmd, sizeof(cmd)))
         return;
+
+    if (monitor_mode) {
+        /* 모니터 모드: 수동 조작(move/servo/buzzer)은 받지 않음 - 하드웨어는 자율주행 프로세스 것 */
+        double sp = 70, ln = 0;      /* 정지선 도착 판단 기본 끔 (대회에서 정지 불필요) */
+        int obs = 1;
+        json_num(msg, "speed", &sp);
+        json_num(msg, "lines", &ln);
+        json_bool(msg, "obs", &obs);
+        /* 일반 "stop"(창 포커스 잃음 등)은 무시. 비상정지 버튼/스페이스는 화면에서 auto_stop 을 직접 보냄 */
+        if (strcmp(cmd, "servo") == 0) {          /* 카메라 각도 맞추기 (control_service 경유) */
+            double id = 0, ang = 90;
+            if (json_num(msg, "id", &id) && json_num(msg, "angle", &ang))
+                monitor_servo((int)id, (int)ang);
+            return;
+        }
+        if (strcmp(cmd, "cam_save") == 0) { monitor_cam_save(); return; }
+        if (strcmp(cmd, "avoid_save") == 0) {     /* 장애물 회피 단계 설정 -> avoid.conf */
+            monitor_view_t cur;
+            monitor_get(&cur);
+            int v[12];
+            for (int i = 0; i < 12; i++) {
+                double d;
+                v[i] = json_num(msg, AVOID_KEYS[i], &d) ? (int)(d + 0.5) : cur.av[i];
+            }
+            monitor_avoid_save(v);
+            return;
+        }
+        if (strcmp(cmd, "lane_save") == 0) {      /* 코너 값 -> lane.conf (켤 때 적용) */
+            monitor_view_t cur;
+            monitor_get(&cur);
+            float v[5];
+            for (int i = 0; i < 5; i++) {
+                double d;
+                v[i] = json_num(msg, LANE_KEYS[i], &d) ? (float)d : cur.ln[i];
+            }
+            monitor_lane_save(v);
+            return;
+        }
+        monitor_command(cmd, (int)sp, (int)ln, obs);
+        return;
+    }
 
     if (strcmp(cmd, "move") == 0) {
         double l = 0, r = 0;
@@ -164,6 +206,8 @@ static void on_ws_text(const char *msg, int len)
 
 static void on_all_closed(void)
 {
+    if (monitor_mode)       /* 모니터 모드: 브라우저가 닫혀도 자율주행은 계속 (Wi-Fi 끊김에 차가 서지 않게) */
+        return;
     fprintf(stderr, "[main] 모든 브라우저 연결 끊김 -> 정지\n");
     motor_stop();
     buzzer_set(0);
@@ -192,7 +236,38 @@ int build_status_json(char *buf, int size)
     sensors_get_status(&s);
     camera_get_status(&c);
 
-    char us[16], e5[16], cv[16], tc[16], i2c_err[96], cam_err[160];
+    /* 모니터 모드: 센서·모터 값은 자율주행 프로세스(sensor/control_service)에서 받은 것으로 채움 */
+    char autoj[1000] = "";
+    if (monitor_mode) {
+        monitor_view_t v;
+        monitor_get(&v);
+        s.ultrasonic_cm = v.sen_ok ? v.us_cm : -1;
+        s.gpio_ok = v.sen_ok;
+        for (int i = 0; i < 4; i++) { s.line_raw[i] = v.sen_ok ? v.line[i] : -1; s.line[i] = v.line[i] == 1; }
+        m.applied.l_dir = v.left >= 0;  m.applied.l_spd = abs(v.left);
+        m.applied.r_dir = v.right >= 0; m.applied.r_spd = abs(v.right);
+        m.cmd = m.applied;
+        m.i2c_open = v.ctl_ok; m.i2c_ok = v.ctl_ok && v.i2c_ok;
+        m.pan = m.tilt = -1;
+        char st_esc[48], msg_esc[320];
+        json_escape(st_esc, sizeof(st_esc), v.state);
+        json_escape(msg_esc, sizeof(msg_esc), v.msg);
+        snprintf(autoj, sizeof(autoj),
+                 ",\"mode\":\"monitor\",\"auto\":{\"stack\":%s,\"busy\":%s,\"dec_ok\":%s,\"state\":\"%s\","
+                 "\"run_s\":%.1f,\"stoplines\":%d,\"target\":%d,\"on_line\":%s,\"speed\":%d,\"steer\":%.2f,"
+                 "\"lane_valid\":%s,\"lane_age_ms\":%d,\"obs_stop\":%s,\"obs_cm\":%.0f,\"ctl_timeout\":%s,"
+                 "\"msg\":\"%s\",\"cam\":{\"tilt\":%d,\"pan\":%d,\"saved_tilt\":%d,\"saved_pan\":%d,\"offset\":%.3f},"
+                 "\"avoid\":[%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d],\"lane\":[%.0f,%.2f,%.2f,%.2f,%.0f]}",
+                 v.stack ? "true" : "false", v.busy ? "true" : "false", v.dec_ok ? "true" : "false", st_esc,
+                 v.run_s, v.stoplines, v.stopline_target, v.on_line ? "true" : "false", v.cmd_speed, v.cmd_steer,
+                 v.lane_valid ? "true" : "false", v.lane_age_ms, v.obs_stop ? "true" : "false", v.obs_cm,
+                 v.ctl_timeout ? "true" : "false", msg_esc,
+                 v.cam_tilt, v.cam_pan, v.saved_tilt, v.saved_pan, v.saved_offset,
+                 v.av[0], v.av[1], v.av[2], v.av[3], v.av[4], v.av[5], v.av[6], v.av[7], v.av[8], v.av[9], v.av[10], v.av[11],
+                 v.ln[0], v.ln[1], v.ln[2], v.ln[3], v.ln[4]);
+    }
+
+    char us[16], e5[16], cv[16], tc[16], i2c_err[96], cam_err[288];
     if (s.ultrasonic_cm > 0) snprintf(us, sizeof(us), "%.1f", s.ultrasonic_cm);
     else                     strcpy(us, "null");
     if (s.ext5v > 0)  snprintf(e5, sizeof(e5), "%.3f", s.ext5v);  else strcpy(e5, "null");
@@ -218,7 +293,7 @@ int build_status_json(char *buf, int size)
         "\"i2c\":{\"open\":%s,\"ok\":%s,\"stuck\":%s,\"tx\":%u,\"errors\":%u,"
         "\"dry_run\":%s,\"last_err\":\"%s\"},"
         "\"watchdog\":{\"timeout_ms\":%d,\"tripped\":%s,\"trips\":%u},"
-        "\"clients\":%d}",
+        "\"clients\":%d%s}",
         now_ms(),
         us,
         s.line[0], s.line[1], s.line[2], s.line[3],
@@ -240,7 +315,7 @@ int build_status_json(char *buf, int size)
         m.i2c_stuck ? "true" : "false", m.tx_count, m.err_count,
         dry_run ? "true" : "false", i2c_err,
         WATCHDOG_MS, wd_tripped ? "true" : "false", wd_trips,
-        web_client_count());
+        web_client_count(), autoj);
 }
 
 /* =============================== 스레드 ================================== */
@@ -269,7 +344,7 @@ static void *watchdog_main(void *arg)
 static void *status_main(void *arg)
 {
     (void)arg;
-    char buf[2048];
+    char buf[3072];
     struct timespec next;
     clock_gettime(CLOCK_MONOTONIC, &next);
     for (;;) {
@@ -294,7 +369,9 @@ static void usage(const char *p)
             "  -w  대시보드 HTML 경로 (기본: 실행파일과 같은 폴더의 dashboard.html)\n"
             "  -n  dry-run: I2C 안 씀\n"
             "  -c  카메라 끔\n"
-            "  -u  카메라 유닛 (기본 3 = CAM/DISP0, 4 = CAM/DISP1, 1 = 컬러바 시뮬레이터)\n", p);
+            "  -u  카메라 유닛 (기본 3 = CAM/DISP0, 4 = CAM/DISP1, 1 = 컬러바 시뮬레이터)\n"
+            "  -M  모니터 모드: 하드웨어를 직접 쓰지 않고 자율주행 프로세스 상태 보기 + 켜기/출발/정지/끄기 버튼\n"
+            "  -R  (모니터 모드) run_track.sh 가 있는 폴더 (기본 $HOME/rb)\n", p);
 }
 
 int main(int argc, char *argv[])
@@ -309,8 +386,11 @@ int main(int argc, char *argv[])
     else
         snprintf(html, sizeof(html), "dashboard.html");
 
-    while ((opt = getopt(argc, argv, "p:w:ncu:h")) != -1) {
+    const char *rb_dir = NULL;
+    while ((opt = getopt(argc, argv, "p:w:ncu:MR:h")) != -1) {
         switch (opt) {
+        case 'M': monitor_mode = 1; break;
+        case 'R': rb_dir = optarg; break;
         case 'p': port = atoi(optarg); break;
         case 'w': snprintf(html, sizeof(html), "%s", optarg); break;
         case 'n': dry_run = 1; break;
@@ -331,24 +411,34 @@ int main(int argc, char *argv[])
     fprintf(stderr, "=== team10 Raspbot dashboard ===\n");
     last_move_ms = now_ms();
 
-    motor_init(dry_run);
-    sensors_init();
-    camera_init(cam, cam_unit);
+    if (monitor_mode) {
+        /* 모터·GPIO·카메라는 자율주행 프로세스가 쓰므로 건드리지 않음 */
+        sensors_init(0);               /* 전원 정보(vcgencmd)만 */
+        camera_init_shm();             /* camera_service 공유메모리 영상 */
+        monitor_init(rb_dir);
+    } else {
+        motor_init(dry_run);
+        sensors_init(1);
+        camera_init(cam, cam_unit);
+    }
     if (web_start(port, html, on_ws_text, on_all_closed) != 0) {
         fprintf(stderr, "[main] 웹서버 시작 실패 (포트 %d 사용 중?)\n", port);
-        motor_shutdown();
+        if (!monitor_mode) motor_shutdown();
         return 1;
     }
 
     pthread_t wd, stt;
-    start_thread(&wd, PRIO_WATCHDOG, watchdog_main, NULL, "watchdog");
+    if (!monitor_mode)
+        start_thread(&wd, PRIO_WATCHDOG, watchdog_main, NULL, "watchdog");
     start_thread(&stt, PRIO_STATUS, status_main, NULL, "status");
 
     int sig = 0;
     sigwait(&sigs, &sig);
-    fprintf(stderr, "\n[main] 시그널 %d - 정지 후 종료\n", sig);
-    motor_shutdown();
-    sensors_shutdown();
+    fprintf(stderr, "\n[main] 시그널 %d - %s 종료\n", sig, monitor_mode ? "모니터" : "정지 후");
+    if (!monitor_mode) {
+        motor_shutdown();
+        sensors_shutdown();
+    }
     camera_shutdown();
     usleep(100000);
     return 0;

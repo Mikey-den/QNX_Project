@@ -1,0 +1,53 @@
+[
+  {
+    "file": "angle_pan130_tilt82_20261202_114401.mp4",
+    "pan": 82,
+    "tilt": 130,
+    "track": "unspecified",
+    "frames": 1336,
+    "sensor_span_seconds": 90.100923,
+    "fps": 14.81671836,
+    "preview_width": 512,
+    "preview_height": 288,
+    "bytes": 13537037,
+    "sha256": "f0fc2d2411f04c74d2b18bc72d87441cfcaafdb28773b4914143a9ff1a8cd265",
+    "raw_source": "/data/home/qnxuser/camera_validation_20261127/angle_pan130_tilt82_20261202_114401.nv12seq",
+    "servo_id_1_angle": 130,
+    "servo_id_2_angle": 82,
+    "axis_note": "Physical axes corrected: ID 1=tilt; ID 2=pan. Filename retains legacy reversed axis labels."
+  },
+  {
+    "file": "angle_pan125_tilt82_20261202_114733.mp4",
+    "pan": 82,
+    "tilt": 125,
+    "track": "unspecified",
+    "frames": 1119,
+    "sensor_span_seconds": 75.10632,
+    "fps": 14.88556489,
+    "preview_width": 512,
+    "preview_height": 288,
+    "bytes": 10773585,
+    "sha256": "eb321577362338e9c6a686a847ab358e3260aa3956dd526010fa8cbe089bb7e7",
+    "raw_source": "/data/home/qnxuser/camera_validation_20261127/angle_pan125_tilt82_20261202_114733.nv12seq",
+    "servo_id_1_angle": 125,
+    "servo_id_2_angle": 82,
+    "axis_note": "Physical axes corrected: ID 1=tilt; ID 2=pan. Filename retains legacy reversed axis labels."
+  },
+  {
+    "file": "outer_angle_pan130_tilt82_20261202_115349.mp4",
+    "pan": 82,
+    "tilt": 130,
+    "track": "outer",
+    "frames": 1369,
+    "sensor_span_seconds": 92.333473,
+    "fps": 14.81586207,
+    "preview_width": 512,
+    "preview_height": 288,
+    "bytes": 14290849,
+    "sha256": "75eef29167f4c7d4b7760271092cd5c3f423c32a05bdfdf233fef80b7ea5f136",
+    "raw_source": "/data/home/qnxuser/camera_validation_20261127/outer_angle_pan130_tilt82_20261202_115349.nv12seq",
+    "servo_id_1_angle": 130,
+    "servo_id_2_angle": 82,
+    "axis_note": "Physical axes corrected: ID 1=tilt; ID 2=pan. Filename retains legacy reversed axis labels."
+  }
+]

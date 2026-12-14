@@ -366,7 +366,7 @@ static void *client_main(void *arg)
                (strcmp(path, "/") == 0 || strcmp(path, "/index.html") == 0)) {
         serve_file(c->fd, html_file);
     } else if (strcmp(method, "GET") == 0 && strcmp(path, "/status") == 0) {
-        char js[2048];
+        char js[3072];
         int jl = build_status_json(js, sizeof(js));
         http_reply(c->fd, "200 OK", "application/json", js, (size_t)jl);
     } else if (strcmp(path, "/favicon.ico") == 0) {

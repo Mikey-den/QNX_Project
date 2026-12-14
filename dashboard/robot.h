@@ -77,7 +77,7 @@ typedef struct {
     double temp_c;           /* measure_temp */
 } sensor_status_t;
 
-int  sensors_init(void);
+int  sensors_init(int use_gpio);          /* use_gpio=0: 전원 정보(vcgencmd)만 (모니터 모드) */
 void buzzer_set(int on);
 void sensors_get_status(sensor_status_t *out);
 void sensors_shutdown(void);
@@ -93,12 +93,49 @@ typedef struct {
     int  width, height; /* 전송 해상도 */
     int  src_w, src_h, src_type;
     double fps;
-    char err[96];
+    char err[128];
 } camera_status_t;
 
 int  camera_init(int enable, int unit);   /* unit <= 0 이면 기본값 */
+int  camera_init_shm(void);               /* 모니터 모드: camera_service 공유메모리에서 읽기 */
 void camera_get_status(camera_status_t *out);
 void camera_shutdown(void);
+
+/* ---------------------------------------------------------------------------
+ * monitor.c  (모니터 모드 -M: 자율주행 프로세스 상태 보기 + 켜기/출발/정지/끄기)
+ * ------------------------------------------------------------------------- */
+typedef struct {
+    int    active;                       /* 모니터 모드로 실행 중 */
+    int    busy;                         /* 켜기/끄기 스크립트 실행 중 */
+    int    stack;                        /* 자율주행 프로세스가 하나라도 떠 있음 */
+    int    dec_ok, ctl_ok, sen_ok;       /* 이번 조회 응답 받음 */
+    char   state[24];                    /* decision 상태 이름 */
+    double run_s;
+    int    stoplines, stopline_target, on_line;
+    int    cmd_speed;
+    float  cmd_steer;
+    int    lane_valid, lane_age_ms, obs_stop, obs_age_ms;
+    float  obs_cm;
+    int    left, right, ctl_timeout, i2c_ok;
+    float  us_cm;
+    int    line[4];
+    char   msg[288];                     /* 마지막 버튼 동작 결과 */
+    int    cam_tilt, cam_pan;            /* 지금 카메라 서보 각도 (ID1 상하, ID2 좌우) */
+    int    saved_tilt, saved_pan;        /* camera.conf 에 저장된 고정값 (켜기 때 적용) */
+    float  saved_offset;                 /* camera.conf 의 OFFSET (중앙 보정) */
+    int    av[12];                       /* avoid.conf: DIST SPEED A1 T1 A2 T2 S A3 T3 A4 T4 RK */
+    float  ln[5];                        /* lane.conf: CDELAY KS LOOKF SMAX CSPEED (자율주행 켤 때 적용) */
+} monitor_view_t;
+
+int  monitor_init(const char *rb_dir);   /* NULL 이면 $HOME/rb */
+void monitor_get(monitor_view_t *out);
+void monitor_command(const char *cmd, int speed, int lines, int obs);
+void monitor_servo(int id, int angle);   /* 카메라 서보 (control_service 경유, 자율주행이 켜져 있어야 함) */
+void monitor_cam_save(void);             /* 지금 각도를 camera.conf 에 저장 */
+void monitor_avoid_save(const int v[12]); /* 장애물 회피 단계 설정을 avoid.conf 에 저장 (decision 이 1초 안에 적용) */
+extern const char *const AVOID_KEYS[12];
+void monitor_lane_save(const float v[5]);  /* 코너 값을 lane.conf 에 저장 (다음 '자율주행 켜기'부터) */
+extern const char *const LANE_KEYS[5];
 
 /* ---------------------------------------------------------------------------
  * web.c

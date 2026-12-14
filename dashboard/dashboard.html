@@ -96,6 +96,30 @@ kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width
 .kv dt { color: var(--dim); } .kv dd { margin: 0; font-family: var(--mono); text-align: right; }
 .flags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 .err-line { font: 12px var(--mono); color: var(--warn); margin-top: 6px; word-break: break-all; min-height: 1em; }
+/* 자율주행 카드 (모니터 모드) */
+.astate { display: flex; align-items: baseline; gap: 12px; }
+#aState { font: 700 26px var(--mono); }
+#aRun { color: var(--dim); font: 14px var(--mono); }
+.aset { display: flex; flex-wrap: wrap; gap: 10px 16px; margin: 12px 0 8px; font-size: 13px; color: var(--dim); align-items: center; }
+.aset input[type=number] { width: 64px; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font: 13px var(--mono); }
+.abtns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.abtns .btn { padding: 12px 8px; font-size: 14px; font-weight: 600; }
+.abtns .btn:disabled { opacity: .4; cursor: not-allowed; }
+.abtns .go { background: #1e5631; border-color: var(--ok); }
+.abtns .halt { background: var(--bad); border-color: #ff8a8a; color: #fff; }
+/* 장애물 회피 설정 카드 (모니터 모드) */
+.avset { display: grid; grid-template-columns: minmax(86px, auto) 64px 64px minmax(40px, 1fr); gap: 6px 8px; align-items: center; font-size: 13px; }
+.avset > span:first-child, .avset .lb { white-space: nowrap; }
+.avset .lb small { display: block; white-space: normal; }
+.avset .h { color: var(--dim); font-size: 12px; }
+.avset input[type=number] { width: 62px; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font: 13px var(--mono); }
+.avset input.dirty { border-color: var(--warn); }
+.avset .st { color: var(--dim); font: 12px var(--mono); }
+/* 카메라 각도 카드 (모니터 모드) */
+.camset { display: grid; grid-template-columns: 70px auto 52px auto 1fr; gap: 6px 8px; align-items: center; }
+.camset b { font: 600 16px var(--mono); text-align: center; }
+.camset .btn { padding: 5px 9px; font-size: 13px; }
+.camset .sv { color: var(--dim); font: 12px var(--mono); }
 </style>
 </head>
 <body>
@@ -116,6 +140,7 @@ kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width
         <span class="camtools">
           <button class="btn" id="rot180" title="카메라가 거꾸로 달렸을 때">180° 회전</button>
           <button class="btn" id="mirror">좌우 반전</button>
+          <button class="btn" id="guide" title="중앙선(차 정면)과 차선 인식 높이 표시">가이드</button>
         </span>
         <span class="r hint" id="camInfo"></span></h2>
       <div class="cam">
@@ -126,9 +151,32 @@ kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width
       </div>
     </section>
 
-    <section class="card">
+    <section class="card" id="camCard" hidden>
+      <h2>카메라 각도 (고정값) <span class="r hint" id="camSaved"></span></h2>
+      <div class="camset">
+        <span>상하 (1)</span>
+        <span class="row"><button class="btn" data-cs="1,-5">−5</button><button class="btn" data-cs="1,-1">−1</button></span>
+        <b id="camTilt">--</b>
+        <span class="row"><button class="btn" data-cs="1,1">+1</button><button class="btn" data-cs="1,5">+5</button></span>
+        <span></span>
+        <span>좌우 (2)</span>
+        <span class="row"><button class="btn" data-cs="2,-5">−5</button><button class="btn" data-cs="2,-1">−1</button></span>
+        <b id="camPan">--</b>
+        <span class="row"><button class="btn" data-cs="2,1">+1</button><button class="btn" data-cs="2,5">+5</button></span>
+        <span></span>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn" id="camSave">이 각도로 저장 (다음 켜기부터 항상 적용)</button>
+        <button class="btn" id="camRevert">저장값으로 되돌리기</button>
+      </div>
+      <div class="hint" style="margin-top:8px">자율주행을 켠 상태에서만 움직입니다. 차를 직선 차로 한가운데에 똑바로 놓고 <b>가이드</b>를 켠 뒤:
+        ① 좌우: 노란선과 흰선의 가운데가 초록 세로선에 오게 ② 상하: 아래쪽 점선(80%) 높이에서 두 선이 화면 안쪽(분홍 표시 근처)에 오게.
+        손으로 카메라를 돌리지 마세요 (켤 때마다 저장값으로 돌아갑니다).</div>
+    </section>
+
+    <section class="card" id="manualCard">
       <h2>조작 <span class="r hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 주행 · <kbd>Space</kbd> 비상정지 · <kbd>B</kbd> 부저</span></h2>
-      <div class="ctl">
+      <div class="ctl" id="manualCtl">
         <div class="pad" id="pad">
           <span></span><button data-k="w">▲<small>W</small></button><span></span>
           <button data-k="a">◀<small>A</small></button><button class="stopc" id="padStop">정지</button><button data-k="d">▶<small>D</small></button>
@@ -137,8 +185,8 @@ kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width
         <div class="sliders">
           <div class="sl"><label for="spd">속도</label><input type="range" id="spd" min="0" max="255" value="120"><output id="spdV">120</output></div>
           <div class="sl"><label for="turn">회전비</label><input type="range" id="turn" min="0" max="100" value="35"><output id="turnV">35%</output></div>
-          <div class="sl"><label for="pan">팬 (1)</label><input type="range" id="pan" min="0" max="180" value="90"><output id="panV">90°</output></div>
-          <div class="sl"><label for="tilt">틸트 (2)</label><input type="range" id="tilt" min="0" max="180" value="90"><output id="tiltV">90°</output></div>
+          <div class="sl"><label for="pan">상하 (1)</label><input type="range" id="pan" min="0" max="180" value="90"><output id="panV">90°</output></div>
+          <div class="sl"><label for="tilt">좌우 (2)</label><input type="range" id="tilt" min="0" max="180" value="90"><output id="tiltV">90°</output></div>
           <div class="row">
             <button class="btn" id="center">카메라 정면 (90°)</button>
             <button class="btn" id="buzz">부저 (누르는 동안)</button>
@@ -153,6 +201,73 @@ kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width
   </div>
 
   <div class="col">
+    <section class="card" id="lnCard" hidden>
+      <h2>코너 주행 설정 <span class="r hint" id="lnSaved"></span></h2>
+      <div class="avset">
+        <span class="lb" title="코너가 보인 뒤 이만큼 직진하다 꺾기 시작">진입 지연 CDELAY<br><small class="st">작을수록 일찍 꺾음</small></span><input type="number" id="lnCDELAY" min="0" max="1000" step="10"><span class="st">ms</span><span></span>
+        <span class="lb" title="조향 0.5 면 속도 × (1 − KS×0.5)">코너 감속 KS<br><small class="st">클수록 느리게</small></span><input type="number" id="lnKS" min="0" max="1.5" step="0.05"><span class="st" id="lnKSv"></span><span></span>
+        <span class="lb" title="코너를 미리 보는 화면 높이">보는 거리 LOOKF<br><small class="st">작을수록 멀리 봄</small></span><input type="number" id="lnLOOKF" min="0.1" max="0.9" step="0.05"><span></span><span></span>
+        <span class="lb">최대 조향 SMAX<br><small class="st">클수록 급하게 꺾음</small></span><input type="number" id="lnSMAX" min="0.2" max="1" step="0.05"><span></span><span></span>
+        <span class="lb" title="코너가 보이면 속도 칸 대신 이 속도 기준으로 돎 (속도 칸 이상이면 효과 없음, 0 = 끔)">코너 속도 CSPEED<br><small class="st">직선은 속도 칸, 코너는 이 값</small></span><input type="number" id="lnCSPEED" min="0" max="255" step="5"><span class="st" id="lnCSv"></span><span></span>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn" id="lnSave">저장 (다음 켜기부터)</button>
+        <button class="btn" id="lnRevert">저장값으로 되돌리기</button>
+        <button class="btn" id="lnV1">v1 값 넣기 (150 / 0.4 / 0.40 / 0.5 / 85)</button>
+      </div>
+      <div class="hint" style="margin-top:8px"><b style="color:var(--warn)">저장 뒤 '자율주행 끄기' → '① 자율주행 켜기' 해야 적용</b> (차선 인식 프로그램은 켤 때만 값을 받음). 한 번에 하나씩 바꿔 보세요.
+        속도 120: 코너 속도 85 = 코너는 v1(85) 그대로 돌고 직선만 빠르게 (run95). 코너에서 밀리면 코너 속도 85 → 75, 코너 뒤 흔들리면 85 → 80.
+        다른 코너 값(KP KH 등)은 run_track.sh 기본값. 이 주행에 쓴 값은 logs/runNN/settings.txt.</div>
+    </section>
+
+    <section class="card" id="avCard" hidden>
+      <h2>장애물 회피 설정 <span class="r hint" id="avSaved"></span></h2>
+      <div class="avset">
+        <span class="lb">시작 거리 cm</span><input type="number" id="avDIST" min="5" max="150"><span class="h" style="text-align:right">회피 속도</span><input type="number" id="avSPEED" min="20" max="255" style="justify-self:start">
+        <span></span><span class="h">각도(도)</span><span class="h">시간(ms)</span><span class="h">조향</span>
+        <span class="lb" title="처음 꺾기">① 왼쪽 꺾기</span><input type="number" id="avA1" min="0" max="120"><input type="number" id="avT1" min="0" max="5000" step="100"><span class="st" id="avK1"></span>
+        <span class="lb" title="다시 일직선이 되게">② 오른쪽 (일직선)</span><input type="number" id="avA2" min="0" max="120"><input type="number" id="avT2" min="0" max="5000" step="100"><span class="st" id="avK2"></span>
+        <span class="lb">③ 직진</span><span class="h">—</span><input type="number" id="avS" min="0" max="10000" step="100"><span class="st">0=없음</span>
+        <span class="lb" title="원래 차선으로 복귀">④ 오른쪽 (복귀)</span><input type="number" id="avA3" min="0" max="120"><input type="number" id="avT3" min="0" max="5000" step="100"><span class="st" id="avK3"></span>
+        <span class="lb" title="다시 일직선이 되게">⑤ 왼쪽 (일직선)</span><input type="number" id="avA4" min="0" max="120"><input type="number" id="avT4" min="0" max="5000" step="100"><span class="st" id="avK4"></span>
+        <span class="lb" title="②④ 오른쪽 꺾기 조향 = 계산값 × 이 값 / 100">오른쪽 꺾기 세기 %<br><small class="st">100 = 왼쪽과 같은 조향</small></span><input type="number" id="avRK" min="30" max="200" step="5"><span class="st" style="grid-column:span 2">오른쪽이 더 많이 돌면 ↓ (run111: 같은 40도인데 오른쪽이 1.5배 넘게 돎)</span>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="btn" id="avSave">저장 (바로 적용)</button>
+        <button class="btn" id="avRevert">저장값으로 되돌리기</button>
+      </div>
+      <div class="hint" style="margin-top:8px">저장하면 1초 안에 다음 장애물부터 적용됩니다 (자율주행을 다시 켤 필요 없음, 회피 동작 중이면 끝난 뒤).
+        각도·시간이 0 인 단계는 건너뜀. 조향 = 각도 ÷ (1.5 × 속도 × 시간초) — <b style="color:var(--warn)">1.00 이면 그 각도까지 못 꺾음</b> (시간을 늘리거나 속도를 올릴 것).
+        자이로가 없어 실제 각도는 탑뷰로 확인하세요. 장애물 판단이 꺼져 있거나 run_track 의 <code>AVOID=0</code> 이면 회피 안 함.</div>
+    </section>
+
+    <section class="card" id="autoCard">
+      <h2>자율주행 <span class="r hint" id="aHint"></span></h2>
+      <div id="autoOff" class="hint">모니터 모드에서만 쓸 수 있습니다. 파이에서 <code>./raspbot_dash -M</code> 으로 켜세요.<br>
+        (지금은 수동 조작 모드 — 자율주행 프로세스와 동시에 쓰면 모터가 충돌합니다)</div>
+      <div id="autoOn" hidden>
+        <div class="astate"><span id="aState">꺼짐</span><span id="aRun"></span></div>
+        <dl class="kv" style="margin-top:8px">
+          <dt>정지선</dt><dd id="aLinesV">--</dd>
+          <dt>명령 속도 / 조향</dt><dd id="aCmd">--</dd>
+          <dt>차선 / 장애물</dt><dd id="aSense">--</dd>
+        </dl>
+        <div class="aset">
+          <label>속도 <input type="number" id="aSpeed" min="0" max="255" value="65"></label>
+          <label title="0 = 정지선에서 멈추지 않음 (기본)">도착 정지선 수 <input type="number" id="aLines" min="0" max="20" value="0"></label>
+          <label><input type="checkbox" id="aObs" checked> 장애물 판단</label>
+        </div>
+        <div class="abtns">
+          <button class="btn" id="aStack">① 자율주행 켜기</button>
+          <button class="btn go" id="aStart">② 출발</button>
+          <button class="btn halt" id="aStop">정지 (Space)</button>
+          <button class="btn" id="aKill">자율주행 끄기</button>
+        </div>
+        <div class="err-line" id="aMsg"></div>
+        <div class="hint" style="margin-top:6px">켜기 = run_track.sh (설정은 켤 때 적용) · 출발/정지 = rbctl start/stop · 브라우저를 닫아도 차는 계속 달립니다.</div>
+      </div>
+    </section>
+
     <section class="card">
       <h2>초음파 거리 <span class="r hint" id="usNote"></span></h2>
       <div class="big" id="usVal">--<small>cm</small></div>
@@ -235,8 +350,181 @@ function wheel(prefix, dir, spd, cdir, cspd) {
   $(prefix + "D").textContent = spd ? (dir ? "전진" : "후진") : "정지";
 }
 
+/* ---------------- 자율주행 카드 (모니터 모드) ---------------- */
+let monitorMode = false;
+const STATE_COLOR = { RUN: "var(--ok)", START: "var(--ok)", IDLE: "var(--dim)", FINISHED: "var(--accent)",
+                      STOP_OBSTACLE: "var(--warn)", STOP_NO_LANE: "var(--warn)", STOP_NO_OBSTACLE_DATA: "var(--bad)",
+                      AVOID_OUT: "var(--accent)", AVOID_PASS: "var(--accent)", AVOID_BACK: "var(--accent)" };
+const STATE_KO = { RUN: "주행", START: "출발", IDLE: "대기", FINISHED: "도착", STOP_OBSTACLE: "장애물 정지",
+                   STOP_NO_LANE: "차선 없음 정지", STOP_NO_OBSTACLE_DATA: "장애물 정보 없음 정지",
+                   AVOID_OUT: "회피: 왼쪽으로", AVOID_PASS: "회피: 지나가는 중", AVOID_BACK: "회피: 복귀 중" };
+function updateAuto(s) {
+  const mon = s.mode === "monitor";
+  if (mon !== monitorMode) {
+    monitorMode = mon;
+    $("autoOn").hidden = !mon;
+    $("autoOff").hidden = mon;
+    $("manualCtl").style.display = mon ? "none" : "";       // 수동 조작은 모니터 모드에서 숨김
+    $("estop").textContent = mon ? "자율주행 정지 (Space)" : "비상정지 (Space)";
+    $("camCard").hidden = !mon;
+    $("avCard").hidden = !mon;
+    $("lnCard").hidden = !mon;
+    if (mon && view.rot) { view.rot = false; applyView(); }   // 모니터 모드 영상은 camera_service 가 이미 바로 세움
+  }
+  if (!mon) return;
+  const a = s.auto;
+  const st = a.dec_ok ? a.state : a.stack ? "응답 없음" : "꺼짐";
+  $("aState").textContent = STATE_KO[st] ? `${STATE_KO[st]} (${st})` : st;
+  $("aState").style.color = STATE_COLOR[st] || "var(--dim)";
+  $("aRun").textContent = a.dec_ok && a.run_s > 0 ? `${a.run_s.toFixed(1)}초` : "";
+  $("aLinesV").textContent = a.dec_ok ? `${a.stoplines} / ${a.target || "∞"}${a.on_line ? "  (지금 정지선 위)" : ""}` : "--";
+  $("aCmd").textContent = a.dec_ok ? `${a.speed} / ${a.steer >= 0 ? "+" : ""}${a.steer.toFixed(2)}` : "--";
+  $("aSense").textContent = a.dec_ok
+    ? `${a.lane_valid ? "인식" : "없음"} (${a.lane_age_ms}ms) / ${a.obs_stop ? "정지 요청" : "없음"} ${a.obs_cm >= 0 ? a.obs_cm + "cm" : ""}` : "--";
+  $("aHint").textContent = a.busy ? "처리 중..." : a.stack ? "자율주행 켜짐" : "자율주행 꺼짐";
+  $("aMsg").textContent = a.msg || "";
+  $("aStack").disabled = a.busy || a.stack;
+  $("aStart").disabled = a.busy || !a.dec_ok;
+  $("aStop").disabled = !a.dec_ok;
+  $("aKill").disabled = a.busy || !a.stack;
+  if (a.cam) {
+    camNow = { tilt: a.cam.tilt, pan: a.cam.pan };
+    $("camTilt").textContent = a.cam.tilt + "°";
+    $("camPan").textContent = a.cam.pan + "°";
+    const same = a.cam.tilt === a.cam.saved_tilt && a.cam.pan === a.cam.saved_pan;
+    $("camSaved").textContent = `저장값 ${a.cam.saved_tilt}° / ${a.cam.saved_pan}°` + (same ? "" : "  (저장 안 됨)")
+      + (a.cam.offset ? `  · 중앙보정 ${a.cam.offset}` : "");
+    $("camSaved").style.color = same ? "" : "var(--warn)";
+    camSavedV = { tilt: a.cam.saved_tilt, pan: a.cam.saved_pan };
+  }
+  document.querySelectorAll("#camCard button").forEach((b) => { b.disabled = !a.stack || a.busy; });
+  if (a.avoid) avShow(a.avoid);
+  if (a.lane) lnShow(a.lane, a.stack);
+}
+
+/* ---------------- 코너 주행 설정 (lane.conf, 켤 때 적용) ---------------- */
+const LN_KEYS = ["CDELAY", "KS", "LOOKF", "SMAX", "CSPEED"];
+let lnSavedV = null;
+const lnFmt = (k, v) => k === "CDELAY" || k === "CSPEED" ? String(Math.round(v)) : Number(v).toFixed(2);
+function lnShow(arr, stack) {
+  const changed = !lnSavedV || arr.some((v, i) => v !== lnSavedV[i]);
+  lnSavedV = arr.slice();
+  LN_KEYS.forEach((k, i) => {
+    const el = $("ln" + k);
+    if (changed && !el.classList.contains("dirty") && document.activeElement !== el) el.value = lnFmt(k, arr[i]);
+  });
+  lnCalc();
+}
+function lnCalc() {
+  let dirty = false;
+  LN_KEYS.forEach((k, i) => {
+    const el = $("ln" + k);
+    const d = lnSavedV && Number(el.value) !== Number(lnFmt(k, lnSavedV[i]));
+    el.classList.toggle("dirty", d);
+    dirty = dirty || d;
+  });
+  const sp0 = +$("aSpeed").value || 0, ks = +$("lnKS").value || 0, cs = +$("lnCSPEED").value || 0;
+  const sp = cs > 0 && cs < sp0 ? cs : sp0;
+  $("lnCSv").textContent = cs > 0 && cs < sp0 ? `직선 ${sp0}` : "꺼짐";
+  $("lnKSv").textContent = `→ ${Math.round(sp * (1 - ks * 0.5))}`;
+  $("lnKSv").title = `속도 ${sp} 에서 조향 0.5 일 때 속도`;
+  $("lnSaved").textContent = dirty ? "저장 안 됨" : lnSavedV ? "저장됨 (켤 때 적용)" : "";
+  $("lnSaved").style.color = dirty ? "var(--warn)" : "";
+}
+LN_KEYS.forEach((k) => $("ln" + k).addEventListener("input", lnCalc));
+$("aSpeed").addEventListener("input", lnCalc);
+$("lnSave").addEventListener("click", () => {
+  const o = { cmd: "lane_save" };
+  LN_KEYS.forEach((k) => { o[k] = +$("ln" + k).value; });
+  LN_KEYS.forEach((k) => $("ln" + k).classList.remove("dirty"));
+  lnSavedV = null;
+  send(o);
+});
+$("lnRevert").addEventListener("click", () => {
+  if (!lnSavedV) return;
+  LN_KEYS.forEach((k, i) => { $("ln" + k).value = lnFmt(k, lnSavedV[i]); });
+  lnCalc();
+});
+$("lnV1").addEventListener("click", () => {
+  [150, 0.4, 0.4, 0.5, 85].forEach((v, i) => { $("ln" + LN_KEYS[i]).value = lnFmt(LN_KEYS[i], v); });
+  lnCalc();
+});
+
+/* ---------------- 장애물 회피 설정 (avoid.conf) ---------------- */
+const AV_KEYS = ["DIST", "SPEED", "A1", "T1", "A2", "T2", "S", "A3", "T3", "A4", "T4", "RK"];
+let avSavedV = null;
+function avShow(arr) {
+  const changed = !avSavedV || arr.some((v, i) => v !== avSavedV[i]);
+  avSavedV = arr.slice();
+  AV_KEYS.forEach((k, i) => {            // 고치는 중인 칸(노란 테두리)은 덮어쓰지 않음
+    const el = $("av" + k);
+    if (changed && !el.classList.contains("dirty") && document.activeElement !== el) el.value = arr[i];
+  });
+  avCalc();
+}
+function avCalc() {
+  const sp = +$("avSPEED").value || 0;
+  let dirty = false;
+  AV_KEYS.forEach((k, i) => {
+    const el = $("av" + k);
+    const d = avSavedV && String(avSavedV[i]) !== el.value;
+    el.classList.toggle("dirty", d);
+    dirty = dirty || d;
+  });
+  for (let n = 1; n <= 4; n++) {
+    const a = +$("avA" + n).value || 0, t = +$("avT" + n).value || 0;
+    const el = $("avK" + n);
+    if (!a || !t || !sp) { el.textContent = "건너뜀"; el.style.color = ""; continue; }
+    const rk = (n === 2 || n === 3) ? (+$("avRK").value || 100) / 100 : 1;   // ②④ 오른쪽
+    const k = a / (1.5 * sp * t / 1000) * rk;
+    el.textContent = k >= 1 ? "1.00 최대!" : k.toFixed(2);
+    el.title = k >= 1 ? `이 속도·시간으로는 약 ${Math.round(1.5 * sp * t / 1000)}도까지만 꺾임` : "";
+    el.style.color = k >= 1 ? "var(--warn)" : "";
+  }
+  $("avSaved").textContent = dirty ? "저장 안 됨" : avSavedV ? "저장됨" : "";
+  $("avSaved").style.color = dirty ? "var(--warn)" : "";
+}
+AV_KEYS.forEach((k) => $("av" + k).addEventListener("input", avCalc));
+$("avSave").addEventListener("click", () => {
+  const o = { cmd: "avoid_save" };
+  AV_KEYS.forEach((k) => { o[k] = +$("av" + k).value || 0; });
+  AV_KEYS.forEach((k) => $("av" + k).classList.remove("dirty"));
+  avSavedV = null;                       // 다음 상태 수신 때 파이의 저장값으로 다시 채움
+  send(o);
+});
+$("avRevert").addEventListener("click", () => {
+  if (!avSavedV) return;
+  AV_KEYS.forEach((k, i) => { $("av" + k).value = avSavedV[i]; });
+  avCalc();
+});
+let camNow = null, camSavedV = null;
+document.querySelectorAll("[data-cs]").forEach((b) => b.addEventListener("click", () => {
+  if (!camNow) return;
+  const [id, d] = b.dataset.cs.split(",").map(Number);
+  const cur = id === 1 ? camNow.tilt : camNow.pan;
+  const v = Math.max(0, Math.min(180, cur + d));
+  if (id === 1) camNow.tilt = v; else camNow.pan = v;
+  send({ cmd: "servo", id, angle: v });
+}));
+$("camSave").addEventListener("click", () => send({ cmd: "cam_save" }));
+$("camRevert").addEventListener("click", () => {
+  if (!camSavedV) return;
+  send({ cmd: "servo", id: 1, angle: camSavedV.tilt });
+  send({ cmd: "servo", id: 2, angle: camSavedV.pan });
+});
+function autoStop() { send({ cmd: "auto_stop" }); }
+/* 속도는 새로고침해도 마지막에 쓴 값 유지 (12-07: 새로고침 때 기본값으로 돌아가 60 대신 70 으로 달림) */
+try { const sv = localStorage.getItem("aSpeed"); if (sv !== null && sv !== "") $("aSpeed").value = sv; } catch (e) {}
+$("aSpeed").addEventListener("change", () => { try { localStorage.setItem("aSpeed", $("aSpeed").value); } catch (e) {} });
+$("aStack").addEventListener("click", () => send({ cmd: "stack_start", speed: +$("aSpeed").value,
+                                                     lines: +$("aLines").value, obs: $("aObs").checked }));
+$("aStart").addEventListener("click", () => send({ cmd: "auto_start" }));
+$("aStop").addEventListener("click", autoStop);
+$("aKill").addEventListener("click", () => { if (confirm("자율주행 프로세스를 모두 끌까요?")) send({ cmd: "stack_stop" }); });
+
 function onStatus(s) {
   lastMsg = performance.now();
+  updateAuto(s);
 
   // 초음파
   const us = s.ultrasonic_cm;
@@ -325,10 +613,12 @@ function applyView() {
   cv.style.transform = t.join(" ");
   $("rot180").classList.toggle("on", view.rot);
   $("mirror").classList.toggle("on", view.mirror);
+  $("guide").classList.toggle("on", !!view.guide);
   try { localStorage.setItem("camView", JSON.stringify(view)); } catch (e) {}
 }
 $("rot180").addEventListener("click", () => { view.rot = !view.rot; applyView(); });
 $("mirror").addEventListener("click", () => { view.mirror = !view.mirror; applyView(); });
+$("guide").addEventListener("click", () => { view.guide = !view.guide; applyView(); });
 applyView();
 let decoding = false;
 function onFrame(buf) {
@@ -341,13 +631,33 @@ function onFrame(buf) {
     if (decoding) return; // 디코딩이 밀리면 프레임 버림
     decoding = true;
     createImageBitmap(new Blob([u8.subarray(8)], { type: "image/jpeg" }))
-      .then((bmp) => { ctx.drawImage(bmp, 0, 0); bmp.close && bmp.close(); })
+      .then((bmp) => { ctx.drawImage(bmp, 0, 0); bmp.close && bmp.close(); drawGuide(w, h); })
       .catch(() => {}).finally(() => { decoding = false; });
   } else if (type === 2 && u8.length >= 8 + w * h * 3) {
     const img = ctx.createImageData(w, h), d = img.data;
     for (let i = 0, j = 8; i < w * h * 4; i += 4, j += 3) { d[i] = u8[j]; d[i + 1] = u8[j + 1]; d[i + 2] = u8[j + 2]; d[i + 3] = 255; }
     ctx.putImageData(img, 0, 0);
+    drawGuide(w, h);
   }
+}
+/* 가이드: 초록 세로선 = 화면 중앙(차 정면), 점선 = lane_mission 의 중앙 오차 높이(80%)와 코너 예측 높이(50%),
+ * 분홍 표시 = 80% 높이에서 차선이 오면 좋은 위치(폭의 20%·80%). 화면 회전(CSS) 중이면 위아래를 뒤집어 그림 */
+function drawGuide(w, h) {
+  if (!view.guide) return;
+  const Y = (r) => (view.rot ? 1 - r : r) * h;
+  ctx.save();
+  ctx.lineWidth = Math.max(1, w / 320);
+  ctx.strokeStyle = "rgba(62,207,142,.9)";
+  ctx.beginPath(); ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h); ctx.stroke();
+  ctx.setLineDash([6, 5]);
+  for (const [r, col] of [[0.80, "rgba(78,161,255,.9)"], [0.50, "rgba(245,185,66,.8)"]]) {
+    ctx.strokeStyle = col;
+    ctx.beginPath(); ctx.moveTo(0, Y(r)); ctx.lineTo(w, Y(r)); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  ctx.fillStyle = "rgba(255,105,180,.9)";
+  for (const x of [0.2, 0.8]) ctx.fillRect(x * w - 2, Y(0.80) - 9, 4, 18);
+  ctx.restore();
 }
 
 /* ---------------- 주행 조작 ---------------- */
@@ -382,6 +692,7 @@ function release(k) { if (held.delete(k)) tick(); }
 function allStop()  { held.clear(); send({ cmd: "stop" }); wasMoving = false; tick(); }
 
 function setEstop(on) {
+  if (monitorMode) { autoStop(); return; }   // 모니터 모드: 자율주행 정지 (래치 없음)
   estop = on;
   allStop();
   const b = $("estop");
@@ -395,7 +706,11 @@ const KEYMAP = { w: "w", a: "a", s: "s", d: "d", arrowup: "w", arrowleft: "a", a
 window.addEventListener("keydown", (e) => {
   const key = e.key.toLowerCase();
   const onSlider = e.target && e.target.type === "range";
-  if (e.code === "Space") { e.preventDefault(); if (!e.repeat) setEstop(true); return; }
+  if (e.code === "Space") {
+    const t = e.target && e.target.tagName;
+    if (t === "INPUT" && e.target.type !== "range" && e.target.type !== "checkbox") return;   // 숫자 입력 중에는 무시
+    e.preventDefault(); if (!e.repeat) setEstop(true); return;
+  }
   if (key === "b") { if (!e.repeat) buzzer(true); return; }
   if (KEYMAP[key] && !(onSlider && key.startsWith("arrow"))) { e.preventDefault(); press(KEYMAP[key]); }
 });

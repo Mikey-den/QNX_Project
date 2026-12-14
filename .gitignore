@@ -24,3 +24,12 @@
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# Replay test outputs (large videos, regenerate with tools/replay)
+replay_results/
+
+# Momentics 가 처음 만든 빈 예제 프로젝트 (제출물 아님)
+/team10_final_2026/
+
+# 제출용 zip (python tools/make_submission.py 로 만듦)
+/team10_final_2026.zip
